@@ -142,7 +142,12 @@ const CATEGORIES = {
   pigmen: { label: 'Pigmen', title: 'LAPORAN STOCK PIGMEN' },
   'fg-injeksi': { label: 'Finish Good Injeksi', title: 'LAPORAN STOCK PRODUKSI FINISH GOOD — MESIN INJECTION' },
   'fg-tas': { label: 'Finish Good Tas', title: 'LAPORAN STOCK PRODUKSI FINISH GOOD — MESIN TAS' },
+  'fg-sablon': { label: 'Finish Good Sablon', title: 'LAPORAN STOCK PRODUKSI FINISH GOOD — MESIN SABLON' },
 };
+// Lini produksi -> kategori finish good-nya, dan sebaliknya.
+const LINE_FG = { sablon: 'fg-sablon', tas: 'fg-tas', injeksi: 'fg-injeksi' };
+const FG_LINE = { 'fg-sablon': 'sablon', 'fg-tas': 'tas', 'fg-injeksi': 'injeksi' };
+const LINE_LABEL = { sablon: 'Mesin Sablon', tas: 'Mesin Tas', injeksi: 'Mesin Injection' };
 const STOCK_SUBS = [
   { id: 'pasta', label: 'Pasta' },
   { id: 'pigmen', label: 'Pigmen' },
@@ -171,12 +176,13 @@ function normName(s) {
 function normCode(s) {
   return String(s || '').toUpperCase().trim().replace(/\s+/g, ' ');
 }
-// Cari finish good berdasarkan kode di lini tertentu (tas -> fg-tas, injeksi -> fg-injeksi).
+// Cari finish good berdasarkan kode di lini tertentu (sablon/tas/injeksi -> fg-*).
 // Mengembalikan item-nya, atau null bila kode kosong/tidak dikenal.
 function fgByCode(items, line, code) {
   const c = normCode(code);
   if (!c) return null;
-  const cat = line === 'tas' ? 'fg-tas' : 'fg-injeksi';
+  const cat = LINE_FG[line];
+  if (!cat) return null;
   return (items || []).find((it) => it.category === cat && normCode(it.code) === c) || null;
 }
 // Indeks entri produksi per (tanggal, lini, satuan), di-cache per dokumen.
@@ -200,11 +206,11 @@ function autoIndex(doc) {
 // dan satuan yang sama, yang kodenya sama dengan kode finish good (bila kode terisi)
 // ATAU namanya sama dengan nama finish good. Kode menggantikan syarat nama,
 // tapi satuan tetap harus sama. Entri lama tanpa kode tetap masuk lewat nama+satuan.
-// Kategori fg-tas hanya dari lini tas, fg-injeksi hanya dari lini injeksi;
+// Kategori fg-* hanya dari lini pasangannya (fg-sablon dari sablon, dst);
 // pasta & pigmen selalu 0 (bahan baku tetap diisi manual).
 function autoInOf(doc, date, cat, item) {
-  if (!item || (cat !== 'fg-tas' && cat !== 'fg-injeksi')) return 0;
-  const line = cat === 'fg-tas' ? 'tas' : 'injeksi';
+  if (!item || !FG_LINE[cat]) return 0;
+  const line = FG_LINE[cat];
   const list = autoIndex(doc)[`${date}|${line}|${item.unit}`] || [];
   const itemCode = normCode(item.code);
   const itemName = normName(item.name);
@@ -217,7 +223,7 @@ function autoInOf(doc, date, cat, item) {
 // sebagian entri mungkin memang bukan finish good (pekerjaan proses).
 function prodMatchWarning(items, entry) {
   if (!entry) return null;
-  const cat = entry.line === 'tas' ? 'fg-tas' : entry.line === 'injeksi' ? 'fg-injeksi' : null;
+  const cat = LINE_FG[entry.line] || null;
   if (!cat) return null;
   const fgItems = (items || []).filter((it) => it.category === cat);
   const code = normCode(entry.code);
@@ -357,20 +363,20 @@ export default function Page() {
   const [ckEditId, setCkEditId] = useState(null);
 
   // Produksi (per lini)
-  const [prodDate, setProdDate] = useState({ tas: '', injeksi: '' });
-  const [pMachine, setPMachine] = useState({ tas: '', injeksi: '' });
-  const [pOperator, setPOperator] = useState({ tas: '', injeksi: '' });
-  const [pCode, setPCode] = useState({ tas: '', injeksi: '' });
-  const [pProduct, setPProduct] = useState({ tas: '', injeksi: '' });
-  const [pQty, setPQty] = useState({ tas: '', injeksi: '' });
-  const [pUnit, setPUnit] = useState({ tas: 'ROLL', injeksi: 'PCS' });
-  const [pShift, setPShift] = useState({ tas: 'Pagi', injeksi: 'Pagi' });
-  const [pMsg, setPMsg] = useState({ tas: { kind: '', text: '' }, injeksi: { kind: '', text: '' } });
-  const [pEditId, setPEditId] = useState({ tas: null, injeksi: null });
-  const [noteDraft, setNoteDraft] = useState({ tas: '', injeksi: '' });
-  const [noteLoadedFor, setNoteLoadedFor] = useState({ tas: '', injeksi: '' });
+  const [prodDate, setProdDate] = useState({ sablon: '', tas: '', injeksi: '' });
+  const [pMachine, setPMachine] = useState({ sablon: '', tas: '', injeksi: '' });
+  const [pOperator, setPOperator] = useState({ sablon: '', tas: '', injeksi: '' });
+  const [pCode, setPCode] = useState({ sablon: '', tas: '', injeksi: '' });
+  const [pProduct, setPProduct] = useState({ sablon: '', tas: '', injeksi: '' });
+  const [pQty, setPQty] = useState({ sablon: '', tas: '', injeksi: '' });
+  const [pUnit, setPUnit] = useState({ sablon: 'PCS', tas: 'ROLL', injeksi: 'PCS' });
+  const [pShift, setPShift] = useState({ sablon: 'Pagi', tas: 'Pagi', injeksi: 'Pagi' });
+  const [pMsg, setPMsg] = useState({ sablon: { kind: '', text: '' }, tas: { kind: '', text: '' }, injeksi: { kind: '', text: '' } });
+  const [pEditId, setPEditId] = useState({ sablon: null, tas: null, injeksi: null });
+  const [noteDraft, setNoteDraft] = useState({ sablon: '', tas: '', injeksi: '' });
+  const [noteLoadedFor, setNoteLoadedFor] = useState({ sablon: '', tas: '', injeksi: '' });
   // Toggle "Kelola (edit/hapus)" daftar entri produksi (per lini, default tertutup)
-  const [manageProd, setManageProd] = useState({ tas: false, injeksi: false });
+  const [manageProd, setManageProd] = useState({ sablon: false, tas: false, injeksi: false });
 
   // Hasil Produksi
   const [hLine, setHLine] = useState('tas');
@@ -422,7 +428,7 @@ export default function Page() {
       const t = todayWIB();
       if (!sDate) setSDate(t);
       if (!hDate) setHDate(t);
-      setProdDate((prev) => ({ tas: prev.tas || t, injeksi: prev.injeksi || t }));
+      setProdDate((prev) => ({ sablon: prev.sablon || t, tas: prev.tas || t, injeksi: prev.injeksi || t }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading]);
@@ -440,7 +446,7 @@ export default function Page() {
   // Draf note harian mengikuti tanggal/lini yang tampil.
   useEffect(() => {
     if (loading) return;
-    ['tas', 'injeksi'].forEach((line) => {
+    ['sablon', 'tas', 'injeksi'].forEach((line) => {
       const d = prodDate[line];
       if (!d) return;
       const key = `${line}|${d}`;
@@ -587,7 +593,7 @@ export default function Page() {
     try {
       const list = (productionEntries || []).filter((e) => e.line === line && e.date === date);
       const wb = XLSX.utils.book_new();
-      const title = line === 'tas' ? 'LAPORAN HARIAN PRODUKSI MESIN TAS' : 'LAPORAN HARIAN PRODUKSI MESIN INJECTION';
+      const title = `LAPORAN HARIAN PRODUKSI ${LINE_LABEL[line].toUpperCase()}`;
       wb.Props = { Title: `${title} — ${date}`, Subject: 'Laporan Pabrik PT Meleo Mahkota Abadi', Creator: 'Laporan Pabrik — PT. Meleo Mahkota Abadi', CreatedDate: new Date() };
       const aoa = [[title], [fmtDateLong(date)], [], ['NO', 'MESIN', 'OPERATOR', 'KODE', 'PRODUK', 'HASIL', 'SATUAN', 'SHIFT']];
       const ordered = [...list].sort((a, b) => (a.shift === b.shift ? 0 : a.shift === 'Malam' ? -1 : 1));
@@ -610,10 +616,11 @@ export default function Page() {
   /* ---------- Beranda ---------- */
   const today = todayWIB();
   const prodToday = (productionEntries || []).filter((e) => e.date === today);
+  const prodTodaySablon = prodToday.filter((e) => e.line === 'sablon');
   const prodTodayTas = prodToday.filter((e) => e.line === 'tas');
   const prodTodayInj = prodToday.filter((e) => e.line === 'injeksi');
   const prodShift = (list, shift) => list.filter((e) => e.shift === shift).length;
-  const fgSohToday = ['fg-injeksi', 'fg-tas'].reduce((sum, cat) => {
+  const fgSohToday = ['fg-sablon', 'fg-injeksi', 'fg-tas'].reduce((sum, cat) => {
     return sum + dailyItems.filter((it) => it.category === cat).reduce((a, it) => a + sohOf(doc, today, cat, it.id), 0);
   }, 0);
   const fgSohByCat = (cat) => dailyItems.filter((it) => it.category === cat).reduce((a, it) => a + sohOf(doc, today, cat, it.id), 0);
@@ -703,7 +710,7 @@ export default function Page() {
     const name = hgName.trim().toUpperCase();
     if (!name) return showToast('Nama barang wajib diisi.');
     const existing = hgEditId ? dailyItems.find((x) => x.id === hgEditId) : null;
-    const cat = existing ? existing.category : (hLine === 'tas' ? 'fg-tas' : 'fg-injeksi');
+    const cat = existing ? existing.category : LINE_FG[hLine];
     const rec = { id: hgEditId || uid(), category: cat, code: hgCode.trim(), name, unit: hgUnit.trim().toUpperCase() || 'DUS' };
     const next = { ...doc, dailyItems: hgEditId ? dailyItems.map((x) => (x.id === hgEditId ? rec : x)) : [...dailyItems, rec] };
     saveDoc(next);
@@ -967,7 +974,7 @@ export default function Page() {
       .filter((e) => e.line === line && e.date === date)
       .sort((a, b) => (a.shift === b.shift ? 0 : a.shift === 'Malam' ? -1 : 1));
     const msg = pMsg[line];
-    const title = line === 'tas' ? 'Mesin Tas' : 'Mesin Injection';
+    const title = LINE_LABEL[line];
     const noteKey = `${line}|${date}`;
     // Peringatan entri yang tidak masuk Hasil Produksi (informasi saja, tidak memblokir).
     const warnings = {};
@@ -976,7 +983,7 @@ export default function Page() {
     return (
       <div>
         <h1 style={S.h1}>{title}</h1>
-        <p style={S.lead}>Input hasil produksi {line === 'tas' ? 'mesin tas (sablon, potong, packing)' : 'mesin injection'} — {fmtDateLong(date)}. Entri dikelompokkan shift Malam dulu, lalu Pagi.</p>
+        <p style={S.lead}>Input hasil produksi {line === 'tas' ? 'mesin tas (sablon, potong, packing)' : line === 'sablon' ? 'mesin sablon' : 'mesin injection'} — {fmtDateLong(date)}. Entri dikelompokkan shift Malam dulu, lalu Pagi.</p>
         <div style={S.panel}>
           <h3 style={S.h3}>{pEditId[line] ? 'Edit Hasil Produksi' : 'Input Hasil Produksi'}</h3>
           <form onSubmit={(e) => submitProduction(line, e)}>
@@ -1001,7 +1008,7 @@ export default function Page() {
               </div>
               <div>
                 <label style={S.label} htmlFor={`pcode-${line}`}>Kode Produk</label>
-                <input id={`pcode-${line}`} type="text" style={S.input} value={pCode[line]} onChange={(e) => onProdCodeChange(line, e.target.value)} placeholder={line === 'tas' ? 'Contoh: 50001 (boleh kosong)' : 'Contoh: 40001 (boleh kosong)'} />
+                <input id={`pcode-${line}`} type="text" style={S.input} value={pCode[line]} onChange={(e) => onProdCodeChange(line, e.target.value)} placeholder={line === 'tas' ? 'Contoh: 50001 (boleh kosong)' : line === 'sablon' ? 'Kode finish good sablon (boleh kosong)' : 'Contoh: 40001 (boleh kosong)'} />
               </div>
             </div>
             <div style={S.grid2}>
@@ -1092,6 +1099,7 @@ export default function Page() {
   const NAV = [
     { id: 'beranda', label: 'Beranda' },
     { id: 'stok', label: 'Stok Bahan Baku' },
+    { id: 'sablon', label: 'Mesin Sablon' },
     { id: 'tas', label: 'Mesin Tas' },
     { id: 'injeksi', label: 'Mesin Injection' },
     { id: 'hasil', label: 'Hasil Produksi' },
@@ -1134,6 +1142,11 @@ export default function Page() {
                   <div style={S.statSub}>entri · Malam {prodShift(prodToday, 'Malam')} · Pagi {prodShift(prodToday, 'Pagi')}</div>
                 </div>
                 <div style={S.statCard}>
+                  <div style={S.statLabel}>Mesin Sablon Hari Ini</div>
+                  <div style={S.statVal}>{prodTodaySablon.length}</div>
+                  <div style={S.statSub}>entri · Malam {prodShift(prodTodaySablon, 'Malam')} · Pagi {prodShift(prodTodaySablon, 'Pagi')}</div>
+                </div>
+                <div style={S.statCard}>
                   <div style={S.statLabel}>Mesin Tas Hari Ini</div>
                   <div style={S.statVal}>{prodTodayTas.length}</div>
                   <div style={S.statSub}>entri · Malam {prodShift(prodTodayTas, 'Malam')} · Pagi {prodShift(prodTodayTas, 'Pagi')}</div>
@@ -1146,7 +1159,7 @@ export default function Page() {
                 <div style={S.statCard}>
                   <div style={S.statLabel}>Total SOH Finish Good</div>
                   <div style={S.statVal}>{fmtNum(fgSohToday)}</div>
-                  <div style={S.statSub}>Injeksi {fmtNum(fgSohByCat('fg-injeksi'))} · Tas {fmtNum(fgSohByCat('fg-tas'))}</div>
+                  <div style={S.statSub}>Sablon {fmtNum(fgSohByCat('fg-sablon'))} · Injeksi {fmtNum(fgSohByCat('fg-injeksi'))} · Tas {fmtNum(fgSohByCat('fg-tas'))}</div>
                 </div>
                 <div style={S.statCard}>
                   <div style={S.statLabel}>Stok Cikupa</div>
@@ -1168,6 +1181,7 @@ export default function Page() {
               <div style={S.panel}>
                 <h3 style={S.h3}>Per Lini</h3>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" style={S.btnSmall} onClick={() => setTab('sablon')}>Mesin Sablon — {prodTodaySablon.length} entri hari ini</button>
                   <button type="button" style={S.btnSmall} onClick={() => setTab('tas')}>Mesin Tas — {prodTodayTas.length} entri hari ini</button>
                   <button type="button" style={S.btnSmall} onClick={() => setTab('injeksi')}>Mesin Injection — {prodTodayInj.length} entri hari ini</button>
                   <button type="button" style={S.btnSmall} onClick={() => setTab('hasil')}>Hasil Produksi</button>
@@ -1458,6 +1472,7 @@ export default function Page() {
             </div>
           )}
 
+          {tab === 'sablon' && renderProduction('sablon')}
           {tab === 'tas' && renderProduction('tas')}
           {tab === 'injeksi' && renderProduction('injeksi')}
 
@@ -1466,20 +1481,21 @@ export default function Page() {
               <h1 style={S.h1}>Hasil Produksi</h1>
               <p style={S.lead}>Laporan stok finish good — format sama seperti laporan stok harian (BEGIN / QTY IN / QTY OUT / SOH).</p>
               <div style={S.segWrap}>
+                <button type="button" style={S.segBtn(hLine === 'sablon')} onClick={() => { setHLine('sablon'); setHasilSearch(''); setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit('DUS'); }}>Mesin Sablon</button>
                 <button type="button" style={S.segBtn(hLine === 'tas')} onClick={() => { setHLine('tas'); setHasilSearch(''); setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit('DUS'); }}>Mesin Tas</button>
                 <button type="button" style={S.segBtn(hLine === 'injeksi')} onClick={() => { setHLine('injeksi'); setHasilSearch(''); setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit('DUS'); }}>Mesin Injection</button>
               </div>
               <div style={S.panel}>
-                <h3 style={S.h3}>{hLine === 'injeksi' ? CATEGORIES['fg-injeksi'].title : CATEGORIES['fg-tas'].title} — {fmtDateLong(hDate || today)}</h3>
+                <h3 style={S.h3}>{CATEGORIES[LINE_FG[hLine]].title} — {fmtDateLong(hDate || today)}</h3>
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
                   <label style={{ ...S.label, marginBottom: 0 }} htmlFor="hdate">Tanggal</label>
                   <input id="hdate" type="date" style={{ ...S.input, width: 180, marginBottom: 0 }} value={hDate || today} onChange={(e) => setHDate(e.target.value)} />
-                  <button type="button" style={S.btnSec} onClick={() => downloadDailyTxt(hDate || today, hLine === 'injeksi' ? 'fg-injeksi' : 'fg-tas')}>Unduh .txt</button>
-                  <button type="button" style={S.btnSec} onClick={() => downloadDailyCsv(hDate || today, hLine === 'injeksi' ? 'fg-injeksi' : 'fg-tas')}>Unduh CSV</button>
-                  <button type="button" style={S.btnSec} onClick={() => downloadDailyXlsx(hDate || today, hLine === 'injeksi' ? 'fg-injeksi' : 'fg-tas')}>Unduh Excel (.xlsx)</button>
+                  <button type="button" style={S.btnSec} onClick={() => downloadDailyTxt(hDate || today, LINE_FG[hLine])}>Unduh .txt</button>
+                  <button type="button" style={S.btnSec} onClick={() => downloadDailyCsv(hDate || today, LINE_FG[hLine])}>Unduh CSV</button>
+                  <button type="button" style={S.btnSec} onClick={() => downloadDailyXlsx(hDate || today, LINE_FG[hLine])}>Unduh Excel (.xlsx)</button>
                 </div>
                 <input type="text" value={hasilSearch} onChange={(e) => setHasilSearch(e.target.value)} placeholder="Cari nama barang..." aria-label="Cari nama barang" style={{ ...S.input, maxWidth: 340, marginBottom: 12 }} />
-                {renderDailyTable(hDate || today, hLine === 'injeksi' ? 'fg-injeksi' : 'fg-tas', hasilSearch)}
+                {renderDailyTable(hDate || today, LINE_FG[hLine], hasilSearch)}
                 <div style={{ marginTop: 16 }}>
                   <button type="button" style={S.btnSec} onClick={() => setManageHasil(!manageHasil)}>{manageHasil ? 'Tutup Kelola Barang' : 'Kelola Barang (tambah / ubah / hapus)'}</button>
                 </div>
@@ -1504,7 +1520,7 @@ export default function Page() {
                       </div>
                     </form>
                     <div style={{ marginTop: 12 }}>
-                      {dailyItems.filter((it) => it.category === (hLine === 'tas' ? 'fg-tas' : 'fg-injeksi')).map((it) => (
+                      {dailyItems.filter((it) => it.category === LINE_FG[hLine]).map((it) => (
                         <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '6px 0', borderBottom: '1px solid #f3f4f6', fontSize: 14 }}>
                           <span>{it.code ? `${it.code} — ` : ''}{it.name} ({it.unit})</span>
                           <span style={{ display: 'flex', gap: 6 }}>
