@@ -392,6 +392,8 @@ export default function Page() {
   const loadedRef = useRef(false);
   const docRef = useRef(doc);
   docRef.current = doc;
+  const savingRef = useRef(false);
+  const saveSeqRef = useRef(0);
 
   function showToast(msg) {
     setToast(msg);
@@ -459,21 +461,116 @@ export default function Page() {
   }, [loading, prodDate, doc.dailyNotes]);
 
   async function saveDoc(next) {
+    // Sebutkan perubahan yang benar-benar dibuat supaya server hanya
+    // menerapkan itu ke data tersimpan — salinan basi di halaman ini tidak
+    // menimpa perubahan perangkat lain.
+    const prev = docRef.current;
+    const diffList = (prevList, nextList) => {
+      const prevById = new Map((prevList || []).map((x) => [x.id, JSON.stringify(x)]));
+      const nextIds = new Set((nextList || []).map((x) => x.id));
+      return {
+        changed: (nextList || []).filter((x) => prevById.get(x.id) !== JSON.stringify(x)).map((x) => x.id),
+        deleted: (prevList || []).filter((x) => !nextIds.has(x.id)).map((x) => x.id),
+      };
+    };
+    const diffCells = (prevDS, nextDS) => {
+      const changed = [];
+      const deleted = [];
+      const keys = new Set([...Object.keys(prevDS || {}), ...Object.keys(nextDS || {})]);
+      keys.forEach((key) => {
+        const prevCells = (prevDS || {})[key] || {};
+        const nextCells = (nextDS || {})[key] || {};
+        const itemIds = new Set([...Object.keys(prevCells), ...Object.keys(nextCells)]);
+        itemIds.forEach((itemId) => {
+          const cellId = `${key}|${itemId}`;
+          if (nextCells[itemId] !== undefined && JSON.stringify(prevCells[itemId]) !== JSON.stringify(nextCells[itemId])) changed.push(cellId);
+          else if (prevCells[itemId] !== undefined && nextCells[itemId] === undefined) deleted.push(cellId);
+        });
+      });
+      return { changed, deleted };
+    };
+    const diffNotes = (prevNotes, nextNotes) => {
+      const changed = [];
+      const deleted = [];
+      const keys = new Set([...Object.keys(prevNotes || {}), ...Object.keys(nextNotes || {})]);
+      keys.forEach((key) => {
+        if ((nextNotes || {})[key] !== undefined && (prevNotes || {})[key] !== (nextNotes || {})[key]) changed.push(key);
+        else if ((prevNotes || {})[key] !== undefined && (nextNotes || {})[key] === undefined) deleted.push(key);
+      });
+      return { changed, deleted };
+    };
+    const _merge = {
+      materials: diffList(prev.materials, next.materials),
+      dailyItems: diffList(prev.dailyItems, next.dailyItems),
+      cikupa: JSON.stringify(prev.cikupa) !== JSON.stringify(next.cikupa),
+      stockEntries: diffList(prev.stockEntries, next.stockEntries),
+      dailyStock: diffCells(prev.dailyStock, next.dailyStock),
+      productionEntries: diffList(prev.productionEntries, next.productionEntries),
+      dailyNotes: diffNotes(prev.dailyNotes, next.dailyNotes),
+    };
     setDoc(next);
     if (!loadedRef.current) return;
+    const seq = ++saveSeqRef.current;
+    savingRef.current = true;
     setSaving(true);
     try {
       const res = await fetch('/api/data', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(next),
+        body: JSON.stringify({ ...next, _merge }),
       });
       if (!res.ok) throw new Error('save failed');
+      const data = await res.json().catch(() => null);
+      // Pakai dokumen hasil gabungan dari server (berisi perubahan
+      // perangkat lain juga), kecuali bila sudah ada simpanan lebih baru.
+      if (data && data.doc && seq === saveSeqRef.current) {
+        setDoc({
+          materials: Array.isArray(data.doc.materials) ? data.doc.materials : next.materials,
+          dailyItems: Array.isArray(data.doc.dailyItems) ? data.doc.dailyItems : next.dailyItems,
+          cikupa: Array.isArray(data.doc.cikupa) ? data.doc.cikupa : next.cikupa,
+          stockEntries: Array.isArray(data.doc.stockEntries) ? data.doc.stockEntries : next.stockEntries,
+          dailyStock: data.doc.dailyStock && typeof data.doc.dailyStock === 'object' ? data.doc.dailyStock : next.dailyStock,
+          productionEntries: Array.isArray(data.doc.productionEntries) ? data.doc.productionEntries : next.productionEntries,
+          dailyNotes: data.doc.dailyNotes && typeof data.doc.dailyNotes === 'object' ? data.doc.dailyNotes : next.dailyNotes,
+        });
+      }
     } catch {
       showToast('Gagal menyimpan ke server — coba lagi.');
     }
-    setSaving(false);
+    if (seq === saveSeqRef.current) {
+      savingRef.current = false;
+      setSaving(false);
+    }
   }
+
+  // Segarkan data saat halaman kembali terlihat / difokuskan, supaya
+  // halaman yang terbuka lama tidak bekerja dari data basi.
+  useEffect(() => {
+    const refresh = () => {
+      if (!loadedRef.current || savingRef.current || document.hidden) return;
+      fetch('/api/data')
+        .then((r) => r.json())
+        .then((d) => {
+          if (savingRef.current || !d || !Array.isArray(d.materials)) return;
+          setDoc({
+            materials: d.materials,
+            dailyItems: Array.isArray(d.dailyItems) ? d.dailyItems : [],
+            cikupa: Array.isArray(d.cikupa) ? d.cikupa : [],
+            stockEntries: Array.isArray(d.stockEntries) ? d.stockEntries : [],
+            dailyStock: d.dailyStock && typeof d.dailyStock === 'object' ? d.dailyStock : {},
+            productionEntries: Array.isArray(d.productionEntries) ? d.productionEntries : [],
+            dailyNotes: d.dailyNotes && typeof d.dailyNotes === 'object' ? d.dailyNotes : {},
+          });
+        })
+        .catch(() => {});
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
 
   const { materials, dailyItems, cikupa, stockEntries, dailyStock, productionEntries, dailyNotes } = doc;
 

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { readDoc, writeDoc, DEFAULT_MATERIALS, DEFAULT_DAILY_ITEMS, DEFAULT_CIKUPA } from '@/lib/db';
+import { readDoc, readDocStrict, writeDoc, DEFAULT_MATERIALS, DEFAULT_DAILY_ITEMS, DEFAULT_CIKUPA } from '@/lib/db';
+import { mergeDocs } from '@/lib/merge';
 
 export async function GET() {
   const doc = await readDoc();
@@ -13,7 +14,7 @@ export async function POST(req) {
   } catch {
     return NextResponse.json({ ok: false, error: 'bad json' }, { status: 400 });
   }
-  const doc = {
+  const incoming = {
     materials: Array.isArray(body.materials) && body.materials.length ? body.materials : JSON.parse(JSON.stringify(DEFAULT_MATERIALS)),
     dailyItems: Array.isArray(body.dailyItems) && body.dailyItems.length ? body.dailyItems : JSON.parse(JSON.stringify(DEFAULT_DAILY_ITEMS)),
     cikupa: Array.isArray(body.cikupa) ? body.cikupa : JSON.parse(JSON.stringify(DEFAULT_CIKUPA)),
@@ -22,6 +23,18 @@ export async function POST(req) {
     productionEntries: Array.isArray(body.productionEntries) ? body.productionEntries : [],
     dailyNotes: body.dailyNotes && typeof body.dailyNotes === 'object' ? body.dailyNotes : {},
   };
-  await writeDoc(doc);
-  return NextResponse.json({ ok: true });
+  // Gabungkan dengan dokumen tersimpan: hanya perubahan yang disebut klien
+  // (body._merge) yang diterapkan, supaya halaman lama / perangkat lain
+  // tidak menimpa data. Bila dokumen tersimpan gagal dibaca, batalkan
+  // simpan (jangan menimpa).
+  let merged;
+  try {
+    const serverDoc = await readDocStrict();
+    merged = mergeDocs(serverDoc, incoming, body._merge);
+  } catch {
+    return NextResponse.json({ ok: false, error: 'read failed' }, { status: 500 });
+  }
+  await writeDoc(merged);
+  // Kembalikan dokumen hasil gabungan agar klien bisa menyegarkan tampilannya.
+  return NextResponse.json({ ok: true, doc: merged });
 }
