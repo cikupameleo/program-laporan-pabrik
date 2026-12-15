@@ -1013,7 +1013,7 @@ export default function Page() {
     Object.keys(next.dailyStock).forEach((k) => { if (next.dailyStock[k][id] !== undefined) { const d = { ...next.dailyStock[k] }; delete d[id]; next.dailyStock[k] = d; } });
     saveDoc(next);
   }
-  const renderDailyTable = (date, cat, query = '', onlyItemId = '') => {
+  const renderDailyTable = (date, cat, query = '', onlyItemId = '', pick = null) => {
     const d = dailyReportData(date, cat);
     const q = String(query || '').trim().toLowerCase();
     const rows = onlyItemId
@@ -1043,11 +1043,14 @@ export default function Page() {
               {rows.map((r) => {
                 const itemId = dailyItems.find((it) => it.category === cat && it.name === r.name)?.id;
                 const row = itemId ? storedRow(doc, date, cat, itemId) : {};
+                const picked = pick && itemId && pick.selectedId === itemId;
                 return (
-                  <tr key={r.no}>
+                  <tr key={r.no} style={picked ? { background: '#f0fdf4' } : undefined}>
                     <td style={S.td}>{r.no}</td>
                     {cat.startsWith('fg') ? <td style={{ ...S.td, fontFamily: 'ui-monospace, monospace' }}>{r.code || '—'}</td> : null}
-                    <td style={S.td}>{r.name}</td>
+                    <td style={S.td}>{pick && itemId ? (
+                      <button type="button" onClick={() => pick.onPick(itemId)} aria-pressed={!!picked} title="Klik untuk melihat riwayat mutasi barang ini" style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', cursor: 'pointer', color: '#166534', fontWeight: picked ? 800 : 600, textDecoration: 'underline', textUnderlineOffset: 3, textAlign: 'left' }}>{r.name}{picked ? ' ✓' : ''}</button>
+                    ) : r.name}</td>
                     <td style={S.td}>{r.unit}</td>
                     <td style={S.tdR}>
                       <input
@@ -1103,39 +1106,17 @@ export default function Page() {
   };
 
   // Pasta/Pigmen Mesin Tas: pilihan jenis sejajar Spunbond/Tali di panel kartu stok.
-  // Material dipilih dropdown gulir; laporan hariannya tetap BEGIN/QTY IN/QTY OUT/SOH
-  // yang bisa diisi, plus Kelola Material sederhana (tambah/ubah/hapus) satu pintu.
+  // Tanpa dropdown/kotak keterangan: Kelola Material, laporan harian semua nama barang
+  // (BEGIN/QTY IN/QTY OUT/SOH, bisa diisi), lalu riwayat mutasi barang yang namanya diklik.
   const renderStokDailyGroup = (group) => {
     const cat = stokCat(group.key, 'tas');
     const date = sDate || today;
     const items = dailyItems.filter((it) => it.category === cat);
-    const q = stokSearch.trim().toLowerCase();
-    const shown = q ? items.filter((it) => [it.name, it.code, it.note].some((f) => String(f || '').toLowerCase().includes(q))) : items;
     const sel = items.find((it) => it.id === stokItemId) || items[0] || null;
     const open = manageItemsCat === cat;
     const resetIt = () => { setItEditId(null); setItCode(''); setItName(''); setItNote(''); setItUnit(group.key === 'pasta' ? 'EMBER' : 'KG'); };
     return (
       <div key={cat}>
-        <label style={S.label} htmlFor="stok-item-select">Pilih Material — {group.label}</label>
-        {items.length ? (
-          <div>
-            <select
-              id="stok-item-select"
-              style={{ ...S.select, maxWidth: 560 }}
-              value={sel && shown.some((it) => it.id === sel.id) ? sel.id : ''}
-              onChange={(e) => setStokItemId(e.target.value)}
-              aria-label={`Pilih material ${group.label}`}
-            >
-              <option value="" disabled>— Gulir untuk memilih material —</option>
-              {shown.map((it) => (
-                <option key={it.id} value={it.id}>{it.code ? `${it.code} — ` : ''}{it.name} ({it.unit})</option>
-              ))}
-            </select>
-            {!shown.length ? <p style={S.hint}>Tidak ada hasil untuk "{stokSearch.trim()}" — kosongkan pencarian untuk melihat semua material.</p> : null}
-          </div>
-        ) : (
-          <div style={S.empty}>Belum ada material {group.label.toLowerCase()} — tambah lewat Kelola Material di bawah.</div>
-        )}
         <div style={{ marginBottom: 14 }}>
           <button type="button" style={S.btnSec} onClick={() => { setManageItemsCat(open ? '' : cat); resetIt(); }}>{open ? 'Tutup Kelola Material' : `Kelola Material ${group.label} (tambah / ubah / hapus)`}</button>
           <p style={S.hint}>Satu pintu untuk menambah, mengubah, dan menghapus material {group.label.toLowerCase()}.</p>
@@ -1192,16 +1173,9 @@ export default function Page() {
         )}
         {sel ? (
           <div>
-            <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 10, padding: '12px 14px', marginBottom: 14, fontSize: 14, lineHeight: 1.6 }}>
-              <div><strong>NAMA MATERIAL:</strong> {sel.name}</div>
-              <div><strong>JENIS:</strong> {group.label}</div>
-              <div><strong>SATUAN:</strong> {sel.unit}</div>
-              {sel.note ? <div><strong>KETERANGAN:</strong> {sel.note}</div> : null}
-              <div><strong>SISA STOK:</strong> {fmtNum(sohOf(doc, date, cat, sel.id))} {sel.unit}</div>
-            </div>
             <h4 style={S.secttl}>Laporan Harian — {group.label} Mesin Tas — {fmtDateLong(date)}</h4>
-            <p style={S.hint}>Semua nama barang {group.label.toLowerCase()} tampil sekaligus — isi langsung di tabel, sama seperti laporan harian Spunbond/Tali.</p>
-            {renderDailyTable(date, cat, '')}
+            <p style={S.hint}>Semua nama barang {group.label.toLowerCase()} tampil sekaligus — isi langsung di tabel. Klik nama barang untuk melihat riwayat mutasinya di bawah.</p>
+            {renderDailyTable(date, cat, '', '', { selectedId: sel.id, onPick: setStokItemId })}
             <h4 style={S.secttl}>Riwayat Mutasi — {sel.name}</h4>
             <div style={{ marginBottom: 10 }}>
               <button type="button" style={S.btnSec} onClick={() => setManageDailyMut(!manageDailyMut)}>{manageDailyMut ? 'Tutup Kelola Mutasi' : 'Kelola Mutasi (edit/hapus)'}</button>
@@ -1257,7 +1231,7 @@ export default function Page() {
             })()}
             <p style={S.hint}>Riwayat dari laporan harian material terpilih. Mengedit riwayat memperbarui SOH dan BEGIN tanggal berikutnya secara otomatis.</p>
           </div>
-        ) : null}
+        ) : <div style={S.empty}>Belum ada material {group.label.toLowerCase()} — tambah lewat Kelola Material di atas.</div>}
       </div>
     );
   };
