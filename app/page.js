@@ -2270,13 +2270,26 @@ export default function Page() {
                         </div>
                       </div>
                     )}
-                    <label style={S.label}>Pilih Material{stokSub === 'tas' ? ` — ${jenisLabel(tasJenis)}` : ''}</label>
-                    <div style={S.segWrap}>
-                      {cardMaterialsShown.map((m) => (
-                        <button key={m.id} type="button" style={S.segBtn(cardMat && cardMat.id === m.id)} onClick={() => setCardMatId(m.id)}>{m.name}</button>
-                      ))}
-                      {!cardMaterials.length ? <span style={S.empty}>Belum ada material{stokSub === 'tas' ? ` ${jenisLabel(tasJenis)}` : ''} — tambah lewat Kelola Material di bawah.</span> : (!cardMaterialsShown.length ? <span style={S.empty}>Tidak ada hasil untuk "{stokSearch.trim()}"</span> : null)}
-                    </div>
+                    <label style={S.label} htmlFor="card-material-select">Pilih Material{stokSub === 'tas' ? ` — ${jenisLabel(tasJenis)}` : ''}</label>
+                    {cardMaterials.length ? (
+                      <div>
+                        <select
+                          id="card-material-select"
+                          style={{ ...S.select, maxWidth: 560 }}
+                          value={cardMat && cardMaterialsShown.some((m) => m.id === cardMat.id) ? cardMat.id : ''}
+                          onChange={(e) => setCardMatId(e.target.value)}
+                          aria-label={`Pilih material${stokSub === 'tas' ? ` ${jenisLabel(tasJenis)}` : ''}`}
+                        >
+                          <option value="" disabled>— Gulir untuk memilih material —</option>
+                          {cardMaterialsShown.map((m) => (
+                            <option key={m.id} value={m.id}>{m.name}{m.spec ? ` — ${m.spec}` : ''}</option>
+                          ))}
+                        </select>
+                        {!cardMaterialsShown.length ? <p style={S.hint}>Tidak ada hasil untuk "{stokSearch.trim()}" — kosongkan pencarian untuk melihat semua material.</p> : null}
+                      </div>
+                    ) : (
+                      <div style={S.empty}>Belum ada material{stokSub === 'tas' ? ` ${jenisLabel(tasJenis)}` : ''} — tambah lewat Kelola Material di bawah.</div>
+                    )}
                     <div style={{ marginBottom: 14 }}>
                       <button type="button" style={S.btn} onClick={() => { if (!manageMat) { setMatLine(stokSub); setMatJenis(tasJenis); } setManageMat(!manageMat); }}>{manageMat ? 'Tutup Kelola Material' : (stokSub === 'tas' ? 'Kelola Material Spunbond / Tali (tambah / ubah / hapus)' : 'Kelola Material (tambah / ubah / hapus)')}</button>
                       <p style={S.hint}>Satu pintu untuk menambah, mengubah, dan menghapus material{stokSub === 'tas' ? ' spunbond dan tali' : ''}.</p>
@@ -2357,7 +2370,7 @@ export default function Page() {
                           <div><strong>BERAT / UKURAN:</strong> {cardMat.spec || '—'}</div>
                           <div><strong>SATUAN:</strong> {cardMat.unit}</div>
                           <div><strong>SUPPLIER:</strong> {cardMat.supplier || '—'}</div>
-                          <div><strong>SISA TERAKHIR:</strong> <span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 800 }}>{fmtNum(cardBalance(doc, cardMat.id))} {cardMat.unit}</span></div>
+                          <div style={{ marginTop: 6 }}><strong>SISA STOK:</strong> <span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 800, fontSize: 22, color: '#166534' }}>{fmtNum(cardBalance(doc, cardMat.id))} {cardMat.unit}</span></div>
                         </div>
                         <form onSubmit={submitMutation}>
                           <div style={S.grid2}>
