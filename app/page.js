@@ -887,12 +887,12 @@ export default function Page() {
       showToast('File Excel (.xlsx) Stok Bahan Baku diunduh.');
     } catch { showToast('Gagal membuat file Excel — coba lagi.'); }
   }
-  // Export menu Mesin Injection: entri operator PCS tanggal terpilih + stok.
+  // Export menu Mesin Injection: entri operator PCS tanggal terpilih.
+  // Stok Injection ada di menu Packing Injection, jadi sheet stoknya di sana.
   function downloadInjectionXlsx(date) {
     try {
       const wb = XLSX.utils.book_new();
       sheetFromAoa(wb, 'Injection', injEntriesAoa((injectionPcsEntries || []).filter((e) => e.date === date)), [5, 13, 18, 24, 10, 40, 13, 9]);
-      sheetFromAoa(wb, 'Stok Injection', injStockAoa(), [10, 42, 16, 18, 16, 24, 16, 22]);
       XLSX.writeFile(wb, `produksi-injection-${date}.xlsx`);
       showToast('File Excel (.xlsx) Mesin Injection diunduh.');
     } catch { showToast('Gagal membuat file Excel — coba lagi.'); }
@@ -938,10 +938,10 @@ export default function Page() {
       sheetFromAoa(wb, 'Stok', stokAoa(date), [34, 22, 24, 28, 12, 14, 12, 40]);
       sheetFromAoa(wb, 'Sablon', prodAoa('sablon', (productionEntries || []).filter((e) => e.line === 'sablon')), [5, 13, 18, 24, 10, 40, 12, 9, 9]);
       sheetFromAoa(wb, 'Tas', prodAoa('tas', (productionEntries || []).filter((e) => e.line === 'tas')), [5, 13, 18, 24, 10, 40, 12, 9, 9]);
-      const injAoa = injEntriesAoa(injectionPcsEntries || []);
-      injAoa.push([]); injStockAoa().forEach((r) => injAoa.push(r));
-      sheetFromAoa(wb, 'Injection', injAoa, [5, 13, 18, 24, 10, 42, 14, 9]);
-      sheetFromAoa(wb, 'Packing Injection', packingAoa(packingEntries || []), [5, 13, 10, 40, 10, 18, 16, 34, 9]);
+      sheetFromAoa(wb, 'Injection', injEntriesAoa(injectionPcsEntries || []), [5, 13, 18, 24, 10, 42, 14, 9]);
+      const packAoa = packingAoa(packingEntries || []);
+      packAoa.push([]); injStockAoa().forEach((r) => packAoa.push(r));
+      sheetFromAoa(wb, 'Packing Injection', packAoa, [5, 13, 10, 42, 16, 18, 16, 34, 9]);
       const hasilAoa = [['HASIL PRODUKSI — FINISH GOOD'], [fmtDateLong(date)], []];
       ['fg-sablon', 'fg-tas', 'fg-injeksi'].forEach((cat) => { dailyAoa(date, cat).forEach((r) => hasilAoa.push(r)); hasilAoa.push([]); });
       sheetFromAoa(wb, 'Hasil Produksi', hasilAoa, [5, 10, 46, 8, 12, 12, 12, 12]);
@@ -1181,7 +1181,7 @@ export default function Page() {
             </tfoot>
           </table>
         </div>
-        <p style={S.hint}>BEGIN terisi otomatis dari SOH hari sebelumnya dan bisa dikoreksi manual. Angka boleh pakai koma desimal (contoh: 7,2). SOH = BEGIN + QTY IN − QTY OUT.{cat.startsWith('fg') ? ' QTY IN = isian manual + hasil produksi otomatis; isi Kode Produk di entri produksi, atau nama produk dan satuan harus sama dengan finish good.' : ''}</p>
+        <p style={S.hint}>BEGIN terisi otomatis dari SOH hari sebelumnya dan bisa dikoreksi manual. Angka boleh pakai koma desimal (contoh: 7,2). SOH = BEGIN + QTY IN − QTY OUT.{cat.startsWith('fg') ? ' QTY IN = isian manual + hasil produksi otomatis; isi Kode Barang di entri produksi, atau nama produk dan satuan harus sama dengan finish good.' : ''}</p>
       </div>
     );
   };
@@ -1253,7 +1253,7 @@ export default function Page() {
   function setProdField(line, setter, value) {
     setter((prev) => ({ ...prev, [line]: value }));
   }
-  // Ketik Kode Produk: bila kodenya cocok dengan finish good di lini itu,
+  // Pilih Kode Barang: bila kodenya cocok dengan finish good di lini itu,
   // Produk dan Satuan terisi sendiri mengikuti finish good tersebut
   // (tetap bisa diubah sesudahnya). Kode kosong/tidak cocok: tidak ada yang berubah.
   function onProdCodeChange(line, value) {
@@ -1471,7 +1471,7 @@ export default function Page() {
     if (!date) return setInjMsg({ kind: 'err', text: 'Tanggal wajib diisi.' });
     if (!machine) return setInjMsg({ kind: 'err', text: 'Nama mesin wajib diisi.' });
     if (!operator) return setInjMsg({ kind: 'err', text: 'Nama operator wajib diisi.' });
-    if (!item) return setInjMsg({ kind: 'err', text: 'Kode barang tidak ditemukan — ketik kode finish good Injection yang ada di master (contoh: 40015). Kode baru ditambah lewat Hasil Produksi → Mesin Injection → Kelola Barang.' });
+    if (!item) return setInjMsg({ kind: 'err', text: 'Kode barang wajib dipilih dari daftar Hasil Produksi Mesin Injection — kode baru ditambah lewat Hasil Produksi → Mesin Injection → Kelola Barang.' });
     if (qty === null || qty <= 0) return setInjMsg({ kind: 'err', text: 'Hasil wajib diisi angka PCS lebih dari 0.' });
     if (injEditId) {
       const old = (injectionPcsEntries || []).find((x) => x.id === injEditId);
@@ -1586,7 +1586,7 @@ export default function Page() {
     if (!date) return setAlurMsg({ kind: 'err', text: 'Tanggal wajib diisi.' });
     if (!machine) return setAlurMsg({ kind: 'err', text: 'Nama mesin wajib diisi.' });
     if (!operator) return setAlurMsg({ kind: 'err', text: 'Nama operator wajib diisi.' });
-    if (!item) return setAlurMsg({ kind: 'err', text: 'Kode barang tidak ditemukan — ketik kode finish good Injection yang ada di master (contoh: 40006).' });
+    if (!item) return setAlurMsg({ kind: 'err', text: 'Kode barang wajib dipilih dari daftar Hasil Produksi Mesin Injection.' });
     if (qty === null || qty <= 0) return setAlurMsg({ kind: 'err', text: 'Hasil wajib diisi angka PCS lebih dari 0.' });
     const old = (injectionEntries || []).find((x) => x.id === alurEdit.id);
     if (old) {
@@ -1636,7 +1636,7 @@ export default function Page() {
     if (!petugas.length) return setPackMsg({ kind: 'err', text: 'Nama petugas packing wajib diisi minimal satu orang.' });
     if (dus === null || dus <= 0) return setPackMsg({ kind: 'err', text: 'Jumlah dus wajib diisi angka lebih dari 0.' });
     const isi = injIsiPerDus(item);
-    if (!isi) return setPackMsg({ kind: 'err', text: `Isi per dus kode ${item.code || item.name} belum diisi — pcs packing belum bisa dihitung. Isi dulu di tabel stok menu Mesin Injection, atau Hasil Produksi → Mesin Injection → Kelola Barang.` });
+    if (!isi) return setPackMsg({ kind: 'err', text: `Isi per dus kode ${item.code || item.name} belum diisi — pcs packing belum bisa dihitung. Isi dulu di tabel stok di bawah, atau Hasil Produksi → Mesin Injection → Kelola Barang.` });
     const pcs = dus * isi;
     const old = packEditId ? (packingEntries || []).find((x) => x.id === packEditId) : null;
     const sisaTersedia = injSummary(doc, item).sisaPcs + (old && injItemMatch(old, item) ? packingPcsOf(old) : 0);
@@ -1720,6 +1720,7 @@ export default function Page() {
   const renderInjection = () => {
     const date = prodDate.injeksi || todayWIB();
     const items = fgInjItems();
+    const fgOptions = items.filter((it) => normCode(it.code));
     const selItem = fgByCode(dailyItems, 'injeksi', injCode);
     const selIsi = selItem ? injIsiPerDus(selItem) : 0;
     const list = (injectionPcsEntries || [])
@@ -1751,21 +1752,32 @@ export default function Page() {
                 <input id="inj-operator" type="text" style={S.input} value={pOperator.injeksi} onChange={(e) => setProdField('injeksi', setPOperator, e.target.value)} placeholder="Nama operator (boleh lebih dari satu)" />
               </div>
               <div>
-                <label style={S.label} htmlFor="inj-code">Kode Produk <span style={S.req}>*</span></label>
-                <input id="inj-code" type="text" style={S.input} value={injCode} onChange={(e) => onInjCodeChange(e.target.value)} placeholder="Contoh: 40015" />
+                <label style={S.label} htmlFor="inj-code">Kode Barang <span style={S.req}>*</span></label>
+                <select id="inj-code" style={S.select} value={selItem ? selItem.code : ''} onChange={(e) => onInjCodeChange(e.target.value)}>
+                  <option value="">— Pilih kode barang —</option>
+                  {fgOptions.map((it) => <option key={it.id} value={it.code}>{it.code} — {it.name} ({it.unit})</option>)}
+                </select>
               </div>
             </div>
             <div style={S.grid2}>
               <div>
                 <label style={S.label} htmlFor="inj-product">Produk</label>
-                <input id="inj-product" type="text" style={S.input} value={selItem ? selItem.name : injProduct} onChange={(e) => setInjProduct(e.target.value)} placeholder="Terisi otomatis dari kode produk" />
+                <input id="inj-product" type="text" style={S.input} value={selItem ? selItem.name : injProduct} onChange={(e) => setInjProduct(e.target.value)} placeholder="Terisi otomatis dari kode barang" />
               </div>
               <div>
                 <label style={S.label} htmlFor="inj-qty">Hasil (PCS) <span style={S.req}>*</span></label>
                 <input id="inj-qty" type="text" inputMode="decimal" style={S.input} value={injQty} onChange={(e) => setInjQty(e.target.value)} placeholder="Jumlah hasil dalam pcs" />
               </div>
             </div>
-            {selItem ? <p style={S.hint}>{selItem.code} — {selItem.name} ({selItem.unit}){selIsi ? <> · isi per dus <strong>{fmtNum(selIsi)} pcs</strong></> : <> · <strong>isi per dus belum diisi</strong> — isi dulu di tabel stok di bawah supaya packing bisa dihitung</>} · sisa PCS saat ini <strong>{fmtNum(injSummary(doc, selItem).sisaPcs)} PCS</strong></p> : null}
+            <div style={S.grid2}>
+              <div>
+                <label style={S.label} htmlFor="inj-unit">Satuan</label>
+                <select id="inj-unit" style={S.select} value="PCS" disabled>
+                  <option value="PCS">PCS</option>
+                </select>
+              </div>
+            </div>
+            {!fgOptions.length ? <div style={S.warnBox}>⚠️ Daftar kode barang Mesin Injection masih kosong — tambah dulu lewat Hasil Produksi → Mesin Injection → Kelola Barang.</div> : selItem ? <p style={S.hint}>{selItem.code} — {selItem.name} ({selItem.unit}){selIsi ? <> · isi per dus <strong>{fmtNum(selIsi)} pcs</strong></> : <> · <strong>isi per dus belum diisi</strong> — isi dulu di tabel stok menu Packing Injection supaya packing bisa dihitung</>} · sisa PCS saat ini <strong>{fmtNum(injSummary(doc, selItem).sisaPcs)} PCS</strong></p> : null}
             <label style={S.label}>Shift <span style={S.req}>*</span></label>
             <div style={S.segWrap}>
               <button type="button" style={S.segBtn(pShift.injeksi === 'Pagi')} onClick={() => setProdField('injeksi', setPShift, 'Pagi')}>Pagi</button>
@@ -1774,16 +1786,10 @@ export default function Page() {
             {injMsg.text ? <div style={injMsg.kind === 'err' ? S.err : S.ok}>{injMsg.text}</div> : null}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="submit" style={S.btn}>{injEditId ? 'Simpan Perubahan' : 'Simpan Hasil Mesin Injection'}</button>
-              {injEditId ? <button type="button" style={S.btnSec} onClick={() => { setInjEditId(null); setInjQty(''); }}>Batal Edit</button> : null}
+              {injEditId ? <button type="button" style={S.btnSec} onClick={() => { setInjEditId(null); setInjQty(''); setInjCode(''); setInjProduct(''); setPMachine((prev) => ({ ...prev, injeksi: '' })); setPOperator((prev) => ({ ...prev, injeksi: '' })); }}>Batal Edit</button> : null}
               <button type="button" style={S.btnSec} onClick={() => downloadInjectionXlsx(date)}>Export Excel (.xlsx)</button>
             </div>
           </form>
-        </div>
-
-        <div style={S.panel}>
-          <h3 style={S.h3}>Stok Injection — Sisa PCS &amp; Stok DUS</h3>
-          <p style={S.hint}>Isi per dus bisa diubah langsung di kolomnya (Enter untuk menyimpan) atau lewat Kelola Barang di Hasil Produksi.</p>
-          {renderInjStockTable()}
         </div>
 
         <div style={S.panel}>
@@ -1835,14 +1841,17 @@ export default function Page() {
                       <input id="alur-operator" type="text" style={S.input} value={alurEdit.operator} onChange={(e) => setAlurEdit((p) => ({ ...p, operator: e.target.value }))} placeholder="Nama operator (boleh lebih dari satu)" />
                     </div>
                     <div>
-                      <label style={S.label} htmlFor="alur-code">Kode Produk <span style={S.req}>*</span></label>
-                      <input id="alur-code" type="text" style={S.input} value={alurEdit.code} onChange={(e) => onAlurCodeChange(e.target.value)} placeholder="Contoh: 40006" />
+                      <label style={S.label} htmlFor="alur-code">Kode Barang <span style={S.req}>*</span></label>
+                      <select id="alur-code" style={S.select} value={fgByCode(dailyItems, 'injeksi', alurEdit.code) ? fgByCode(dailyItems, 'injeksi', alurEdit.code).code : ''} onChange={(e) => onAlurCodeChange(e.target.value)}>
+                        <option value="">— Pilih kode barang —</option>
+                        {fgOptions.map((it) => <option key={it.id} value={it.code}>{it.code} — {it.name} ({it.unit})</option>)}
+                      </select>
                     </div>
                   </div>
                   <div style={S.grid2}>
                     <div>
                       <label style={S.label} htmlFor="alur-product">Produk</label>
-                      <input id="alur-product" type="text" style={S.input} value={alurEdit.product} onChange={(e) => setAlurEdit((p) => ({ ...p, product: e.target.value }))} placeholder="Terisi otomatis dari kode produk" />
+                      <input id="alur-product" type="text" style={S.input} value={alurEdit.product} onChange={(e) => setAlurEdit((p) => ({ ...p, product: e.target.value }))} placeholder="Terisi otomatis dari kode barang" />
                     </div>
                     <div>
                       <label style={S.label} htmlFor="alur-qty">Hasil (PCS) <span style={S.req}>*</span></label>
@@ -1898,8 +1907,12 @@ export default function Page() {
                       <input id="legacy-operator" type="text" style={S.input} value={legacyEdit.operator} onChange={(e) => setLegacyEdit((p) => ({ ...p, operator: e.target.value }))} placeholder="Nama operator (boleh lebih dari satu)" />
                     </div>
                     <div>
-                      <label style={S.label} htmlFor="legacy-code">Kode Produk</label>
-                      <input id="legacy-code" type="text" style={S.input} value={legacyEdit.code} onChange={(e) => onLegacyCodeChange(e.target.value)} placeholder="Contoh: 40015 (boleh kosong)" />
+                      <label style={S.label} htmlFor="legacy-code">Kode Barang</label>
+                      <select id="legacy-code" style={S.select} value={fgByCode(dailyItems, 'injeksi', legacyEdit.code) ? fgByCode(dailyItems, 'injeksi', legacyEdit.code).code : (legacyEdit.code || '')} onChange={(e) => onLegacyCodeChange(e.target.value)}>
+                        <option value="">— Pilih kode barang —</option>
+                        {legacyEdit.code && !fgByCode(dailyItems, 'injeksi', legacyEdit.code) ? <option value={legacyEdit.code}>{legacyEdit.code} — {legacyEdit.product}</option> : null}
+                        {fgOptions.map((it) => <option key={it.id} value={it.code}>{it.code} — {it.name} ({it.unit})</option>)}
+                      </select>
                     </div>
                   </div>
                   <div style={S.grid2}>
@@ -1997,7 +2010,7 @@ export default function Page() {
                 </select>
               </div>
             </div>
-            {selItem && !selIsi ? <div style={S.warnBox}>⚠️ Isi per dus kode {selItem.code || selItem.name} belum diisi — pcs packing belum bisa dihitung. Isi dulu angka isi per dus-nya di tabel stok menu Mesin Injection, atau lewat Hasil Produksi → Mesin Injection → Kelola Barang.</div> : null}
+            {selItem && !selIsi ? <div style={S.warnBox}>⚠️ Isi per dus kode {selItem.code || selItem.name} belum diisi — pcs packing belum bisa dihitung. Isi dulu angka isi per dus-nya di tabel stok di bawah, atau lewat Hasil Produksi → Mesin Injection → Kelola Barang.</div> : null}
             {selItem && selIsi ? <p style={S.hint}>Isi per dus {selItem.code || selItem.name}: <strong>{fmtNum(selIsi)} pcs</strong> · sisa PCS belum terpacking: <strong>{fmtNum(sisaTersedia)} PCS</strong> (maksimal {fmtNum(Math.floor(sisaTersedia / selIsi))} dus)</p> : null}
             <div style={S.grid2}>
               <div>
@@ -2043,6 +2056,7 @@ export default function Page() {
 
         <div style={S.panel}>
           <h3 style={S.h3}>Stok Injection — Sisa PCS &amp; Stok DUS</h3>
+          <p style={S.hint}>Isi per dus bisa diubah langsung di kolomnya (Enter untuk menyimpan) atau lewat Kelola Barang di Hasil Produksi.</p>
           {renderInjStockTable()}
         </div>
 
