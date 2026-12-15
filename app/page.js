@@ -901,10 +901,10 @@ export default function Page() {
   function downloadPackingXlsx(date) {
     try {
       const wb = XLSX.utils.book_new();
-      sheetFromAoa(wb, 'Packing', packingAoa((packingEntries || []).filter((e) => e.date === date)), [5, 13, 10, 40, 10, 18, 16, 34, 9]);
+      sheetFromAoa(wb, 'Packing Injection', packingAoa((packingEntries || []).filter((e) => e.date === date)), [5, 13, 10, 40, 10, 18, 16, 34, 9]);
       sheetFromAoa(wb, 'Stok Injection', injStockAoa(), [10, 42, 16, 18, 16, 24, 16, 22]);
       XLSX.writeFile(wb, `packing-injection-${date}.xlsx`);
-      showToast('File Excel (.xlsx) Packing diunduh.');
+      showToast('File Excel (.xlsx) Packing Injection diunduh.');
     } catch { showToast('Gagal membuat file Excel — coba lagi.'); }
   }
   // Export Semua (Beranda): satu file rangkuman hasil mesin & produksi.
@@ -941,7 +941,7 @@ export default function Page() {
       const injAoa = injEntriesAoa(injectionPcsEntries || []);
       injAoa.push([]); injStockAoa().forEach((r) => injAoa.push(r));
       sheetFromAoa(wb, 'Injection', injAoa, [5, 13, 18, 24, 10, 42, 14, 9]);
-      sheetFromAoa(wb, 'Packing', packingAoa(packingEntries || []), [5, 13, 10, 40, 10, 18, 16, 34, 9]);
+      sheetFromAoa(wb, 'Packing Injection', packingAoa(packingEntries || []), [5, 13, 10, 40, 10, 18, 16, 34, 9]);
       const hasilAoa = [['HASIL PRODUKSI — FINISH GOOD'], [fmtDateLong(date)], []];
       ['fg-sablon', 'fg-tas', 'fg-injeksi'].forEach((cat) => { dailyAoa(date, cat).forEach((r) => hasilAoa.push(r)); hasilAoa.push([]); });
       sheetFromAoa(wb, 'Hasil Produksi', hasilAoa, [5, 10, 46, 8, 12, 12, 12, 12]);
@@ -955,7 +955,7 @@ export default function Page() {
       all.forEach((r) => riwayat.push(r));
       sheetFromAoa(wb, 'Riwayat', riwayat, [13, 18, 18, 24, 10, 42, 34, 9, 9]);
       XLSX.writeFile(wb, `laporan-pabrik-cikupa-semua-${date}.xlsx`);
-      showToast('Export Semua diunduh — 8 sheet: Ringkasan, Stok, Sablon, Tas, Injection, Packing, Hasil Produksi, Riwayat.');
+      showToast('Export Semua diunduh — 8 sheet: Ringkasan, Stok, Sablon, Tas, Injection, Packing Injection, Hasil Produksi, Riwayat.');
     } catch { showToast('Gagal membuat file Excel — coba lagi.'); }
   }
 
@@ -1485,7 +1485,7 @@ export default function Page() {
       : [...(injectionPcsEntries || []), rec];
     saveDoc({ ...doc, injectionPcsEntries: nextEntries });
     setInjQty(''); setInjEditId(null);
-    setInjMsg({ kind: 'ok', text: 'Hasil mesin (PCS) tersimpan — siap dipacking karyawan packing di menu Packing.' });
+    setInjMsg({ kind: 'ok', text: 'Hasil mesin (PCS) tersimpan — siap dipacking di menu Packing Injection.' });
   }
   function editInjection(en) {
     setInjEditId(en.id);
@@ -1723,7 +1723,7 @@ export default function Page() {
     return (
       <div>
         <h1 style={S.h1}>Mesin Injection</h1>
-        <p style={S.lead}>Operator mencatat hasil mesin dalam PCS per kode barang — {fmtDateLong(date)}. Sesudah itu karyawan packing mencatat dus-nya di menu Packing.</p>
+        <p style={S.lead}>Operator mencatat hasil mesin (PCS) — {fmtDateLong(date)}. Dus-nya dicatat karyawan packing di menu Packing Injection.</p>
         <div style={S.panel}>
           <h3 style={S.h3}>{injEditId ? 'Edit Hasil Mesin Injection — Operator' : 'Input Hasil Mesin Injection — Operator'}</h3>
           <form onSubmit={submitInjection}>
@@ -1774,7 +1774,7 @@ export default function Page() {
 
         <div style={S.panel}>
           <h3 style={S.h3}>Stok Injection — Sisa PCS &amp; Stok DUS</h3>
-          <p style={S.hint}>Sisa PCS berkurang saat karyawan packing mencatat dus di menu Packing; stok dus masuk QTY IN Hasil Produksi → Mesin Injection. Isi per dus tiap kode bisa diubah langsung di kolomnya (tekan Enter / pindah kolom untuk menyimpan), atau lewat Kelola Barang di Hasil Produksi. Kode barang baru juga ditambah di sana.</p>
+          <p style={S.hint}>Isi per dus bisa diubah langsung di kolomnya (Enter untuk menyimpan) atau lewat Kelola Barang di Hasil Produksi.</p>
           {renderInjStockTable()}
         </div>
 
@@ -1803,14 +1803,14 @@ export default function Page() {
               </div>
             </div>
           ))}
-          {legacyAlur.length ? (
+          {legacyAlur.length || legacy.length ? (
             <div style={{ marginTop: 14 }}>
-              <h4 style={S.secttl}>Entri Alur Sebelumnya — {legacyAlur.length} entri</h4>
-              <p style={S.hint}>Entri yang sudah tercatat sebelum alur operator–packing ini tetap tersimpan dan dihitung sebagai PCS masuk, supaya hasilnya tidak hilang.</p>
+              <h4 style={S.secttl}>Entri Sebelumnya — {legacyAlur.length + legacy.length} entri</h4>
+              <p style={S.hint}>Tercatat sebelum alur operator–packing, tetap terhitung. Isi baru selalu lewat form di atas.</p>
               {alurMsg.text ? <div style={alurMsg.kind === 'err' ? S.err : S.ok}>{alurMsg.text}</div> : null}
               {alurEdit ? (
                 <form onSubmit={submitAlur} style={{ border: '1px solid #bbf7d0', background: '#f0fdf4', borderRadius: 10, padding: 12, marginBottom: 12 }}>
-                  <h4 style={{ ...S.secttl, marginTop: 0 }}>Edit Entri Alur Sebelumnya</h4>
+                  <h4 style={{ ...S.secttl, marginTop: 0 }}>Edit Entri Sebelumnya</h4>
                   <div style={S.grid2}>
                     <div>
                       <label style={S.label} htmlFor="alur-date">Tanggal <span style={S.req}>*</span></label>
@@ -1869,16 +1869,11 @@ export default function Page() {
                   </div>
                 </div>
               ))}
-            </div>
-          ) : null}
-          {legacy.length ? (
-            <div style={{ marginTop: 14 }}>
-              <h4 style={S.secttl}>Entri Lama (sebelum alur operator–packing) — {legacy.length} entri</h4>
-              <p style={S.hint}>Entri hasil Injection cara lama pada tanggal ini tetap dihitung ke Hasil Produksi seperti sebelumnya.</p>
+
               {legacyMsg.text ? <div style={legacyMsg.kind === 'err' ? S.err : S.ok}>{legacyMsg.text}</div> : null}
               {legacyEdit ? (
                 <form onSubmit={submitLegacy} style={{ border: '1px solid #bbf7d0', background: '#f0fdf4', borderRadius: 10, padding: 12, marginBottom: 12 }}>
-                  <h4 style={{ ...S.secttl, marginTop: 0 }}>Edit Entri Lama</h4>
+                  <h4 style={{ ...S.secttl, marginTop: 0 }}>Edit Entri Sebelumnya</h4>
                   <div style={S.grid2}>
                     <div>
                       <label style={S.label} htmlFor="legacy-date">Tanggal <span style={S.req}>*</span></label>
@@ -1976,10 +1971,10 @@ export default function Page() {
       .sort((a, b) => (a.shift === b.shift ? 0 : a.shift === 'Malam' ? -1 : 1));
     return (
       <div>
-        <h1 style={S.h1}>Packing</h1>
-        <p style={S.lead}>Karyawan packing mencatat dus finish good Mesin Injection yang selesai dipacking — {fmtDateLong(date)}. Pcs-nya terhitung otomatis dari isi per dus, sisa PCS berkurang, stok dus bertambah.</p>
+        <h1 style={S.h1}>Packing Injection</h1>
+        <p style={S.lead}>Karyawan packing mencatat dus yang selesai dipacking — {fmtDateLong(date)}. Pcs terhitung otomatis dari isi per dus.</p>
         <div style={S.panel}>
-          <h3 style={S.h3}>{packEditId ? 'Edit Packing — Karyawan Packing' : 'Input Packing — Karyawan Packing'}</h3>
+          <h3 style={S.h3}>{packEditId ? 'Edit Packing Injection' : 'Input Packing Injection'}</h3>
           <form onSubmit={submitPacking}>
             <div style={S.grid2}>
               <div>
@@ -2044,7 +2039,7 @@ export default function Page() {
         </div>
 
         <div style={S.panel}>
-          <h3 style={S.h3}>Entri Packing {fmtDateLong(date)} — {list.length} entri</h3>
+          <h3 style={S.h3}>Entri Packing Injection {fmtDateLong(date)} — {list.length} entri</h3>
           <div style={{ marginBottom: 10 }}>
             <button type="button" style={S.btnSec} onClick={() => setManagePack(!managePack)}>{managePack ? 'Tutup Kelola' : 'Kelola (edit/hapus)'}</button>
           </div>
@@ -2078,7 +2073,7 @@ export default function Page() {
     { id: 'sablon', label: 'Mesin Sablon' },
     { id: 'tas', label: 'Mesin Tas' },
     { id: 'injeksi', label: 'Mesin Injection' },
-    { id: 'packing', label: 'Packing' },
+    { id: 'packing', label: 'Packing Injection' },
     { id: 'hasil', label: 'Hasil Produksi' },
   ];
 
@@ -2146,7 +2141,7 @@ export default function Page() {
               </div>
               <div style={S.panel}>
                 <h3 style={S.h3}>Export Excel</h3>
-                <p style={S.hint}>Satu file rangkuman hasil mesin dan produksi: Ringkasan, Stok, Sablon, Tas, Injection, Packing, Hasil Produksi, dan Riwayat. Tiap menu juga punya tombol Export Excel sendiri.</p>
+                <p style={S.hint}>Satu file rangkuman hasil mesin dan produksi: Ringkasan, Stok, Sablon, Tas, Injection, Packing Injection, Hasil Produksi, dan Riwayat. Tiap menu juga punya tombol Export Excel sendiri.</p>
                 <button type="button" style={{ ...S.btn, fontSize: 16, padding: '12px 22px' }} onClick={downloadAllXlsx}>Export Semua (.xlsx)</button>
               </div>
               <div style={S.panel}>
@@ -2166,7 +2161,7 @@ export default function Page() {
                   <button type="button" style={S.btnSmall} onClick={() => setTab('sablon')}>Mesin Sablon — {prodTodaySablon.length} entri hari ini</button>
                   <button type="button" style={S.btnSmall} onClick={() => setTab('tas')}>Mesin Tas — {prodTodayTas.length} entri hari ini</button>
                   <button type="button" style={S.btnSmall} onClick={() => setTab('injeksi')}>Mesin Injection — {(injectionPcsEntries || []).filter((e) => e.date === today).length} entri hari ini</button>
-                  <button type="button" style={S.btnSmall} onClick={() => setTab('packing')}>Packing — {(packingEntries || []).filter((e) => e.date === today).length} entri hari ini</button>
+                  <button type="button" style={S.btnSmall} onClick={() => setTab('packing')}>Packing Injection — {(packingEntries || []).filter((e) => e.date === today).length} entri hari ini</button>
                   <button type="button" style={S.btnSmall} onClick={() => setTab('hasil')}>Hasil Produksi</button>
                   <button type="button" style={S.btnSmall} onClick={() => setTab('stok')}>Stok Bahan Baku</button>
                 </div>
