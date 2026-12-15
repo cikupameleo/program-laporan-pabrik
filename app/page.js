@@ -63,36 +63,39 @@ const GREEN = '#15803d';
 const GREEN_DARK = '#166534';
 
 const S = {
-  header: { background: '#fff', borderBottom: `2px solid ${GREEN_DARK}` },
+  header: { background: 'linear-gradient(180deg,#ffffff,#f0fdf4)', borderBottom: `3px solid ${GREEN_DARK}`, boxShadow: '0 2px 10px rgba(22,101,52,.08)', position: 'sticky', top: 0, zIndex: 40 },
   headerInner: { maxWidth: 1080, margin: '0 auto', padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' },
   brandName: { fontWeight: 800, fontSize: 16, color: '#111827' },
   brandSub: { fontSize: 12, color: '#6b7280' },
-  nav: { display: 'flex', gap: 4, marginLeft: 'auto', flexWrap: 'wrap' },
+  nav: { display: 'flex', gap: 8, marginLeft: 'auto', flexWrap: 'wrap' },
   navBtn: (active) => ({
-    display: 'flex', alignItems: 'center', gap: 7, padding: '10px 12px', background: 'none', border: 0,
-    borderBottom: active ? `3px solid ${GREEN}` : '3px solid transparent',
-    color: active ? GREEN : '#6b7280', fontWeight: active ? 700 : 500, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit',
+    display: 'flex', alignItems: 'center', gap: 7, padding: '9px 13px', borderRadius: 999,
+    background: active ? GREEN : '#fff', border: `1px solid ${active ? GREEN : '#d1d5db'}`,
+    color: active ? '#fff' : '#374151', fontWeight: active ? 800 : 600, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit',
+    boxShadow: active ? '0 4px 12px rgba(21,128,61,.35)' : '0 1px 2px rgba(0,0,0,.05)',
   }),
-  main: { background: '#f3f4f6', minHeight: 'calc(100vh - 65px)' },
+  main: { background: 'linear-gradient(180deg,#eef6f0,#f3f4f6 220px)', minHeight: 'calc(100vh - 65px)' },
   col: { maxWidth: 1080, margin: '0 auto', padding: '28px 16px 40px' },
-  h1: { fontSize: 26, fontWeight: 800, color: '#111827', margin: '0 0 6px' },
+  h1: { fontSize: 27, fontWeight: 800, color: '#14532d', margin: '0 0 6px', letterSpacing: -0.3 },
   lead: { color: '#4b5563', fontSize: 15, margin: '0 0 20px' },
-  panel: { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: 20, boxShadow: '0 1px 2px rgba(0,0,0,.05)', marginBottom: 16 },
-  h3: { margin: '0 0 14px', fontSize: 17, fontWeight: 700, color: '#111827' },
+  panel: { background: '#fff', border: '1px solid #e2e8e4', borderRadius: 16, padding: 20, boxShadow: '0 4px 18px rgba(17,24,39,.06)', marginBottom: 16 },
+  h3: { margin: '0 0 14px', fontSize: 17, fontWeight: 800, color: '#14532d', borderLeft: `4px solid ${GREEN}`, paddingLeft: 10, lineHeight: 1.35 },
   label: { display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6 },
   input: { width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #d1d5db', fontSize: 15, boxSizing: 'border-box', marginBottom: 10, fontFamily: 'inherit', background: '#fff', color: '#111827' },
   inputCell: { width: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid #d1d5db', fontSize: 14, boxSizing: 'border-box', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', background: '#fff', color: '#111827', textAlign: 'right' },
   textarea: { width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #d1d5db', fontSize: 15, boxSizing: 'border-box', marginBottom: 10, fontFamily: 'inherit', minHeight: 64, background: '#fff', color: '#111827' },
   select: { width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #d1d5db', fontSize: 15, boxSizing: 'border-box', marginBottom: 10, fontFamily: 'inherit', background: '#fff', color: '#111827' },
-  btn: { padding: '10px 18px', borderRadius: 8, border: 0, fontSize: 15, cursor: 'pointer', fontWeight: 700, fontFamily: 'inherit', background: GREEN, color: '#fff' },
-  btnSmall: { padding: '7px 12px', borderRadius: 8, border: 0, fontSize: 13, cursor: 'pointer', fontWeight: 700, fontFamily: 'inherit', background: GREEN, color: '#fff' },
+  btn: { padding: '10px 18px', borderRadius: 10, border: 0, fontSize: 15, cursor: 'pointer', fontWeight: 700, fontFamily: 'inherit', background: `linear-gradient(180deg,${GREEN},${GREEN_DARK})`, color: '#fff', boxShadow: '0 4px 12px rgba(21,128,61,.30)' },
+  btnSmall: { padding: '8px 13px', borderRadius: 9, border: 0, fontSize: 13, cursor: 'pointer', fontWeight: 700, fontFamily: 'inherit', background: `linear-gradient(180deg,${GREEN},${GREEN_DARK})`, color: '#fff', boxShadow: '0 3px 9px rgba(21,128,61,.28)' },
   btnSec: { padding: '7px 12px', borderRadius: 8, border: '1px solid #d1d5db', fontSize: 13, cursor: 'pointer', fontWeight: 700, fontFamily: 'inherit', background: '#fff', color: '#374151' },
   btnDanger: { padding: '7px 12px', borderRadius: 8, border: 0, fontSize: 13, cursor: 'pointer', fontWeight: 700, fontFamily: 'inherit', background: '#dc2626', color: '#fff' },
   segBtn: (active) => ({
-    padding: '8px 14px', borderRadius: 8, border: 0, fontSize: 14, cursor: 'pointer', fontWeight: 700,
-    fontFamily: 'inherit', background: active ? GREEN : '#e5e7eb', color: active ? '#fff' : '#374151',
+    padding: '9px 15px', borderRadius: 9, fontSize: 14, cursor: 'pointer', fontWeight: 800,
+    fontFamily: 'inherit', background: active ? `linear-gradient(180deg,${GREEN},${GREEN_DARK})` : '#fff',
+    border: `1px solid ${active ? GREEN_DARK : '#d1d5db'}`, color: active ? '#fff' : '#374151',
+    boxShadow: active ? '0 4px 12px rgba(21,128,61,.35)' : 'none',
   }),
-  segWrap: { display: 'inline-flex', gap: 6, padding: 4, background: '#f3f4f6', borderRadius: 10, marginBottom: 10, flexWrap: 'wrap' },
+  segWrap: { display: 'inline-flex', gap: 6, padding: 5, background: '#e8f2ea', border: '1px solid #d7e8db', borderRadius: 12, marginBottom: 12, flexWrap: 'wrap' },
   err: { color: '#dc2626', fontSize: 13, margin: '8px 0' },
   ok: { color: GREEN_DARK, fontSize: 13, margin: '8px 0' },
   warnBox: { background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', borderRadius: 8, padding: '8px 12px', fontSize: 13, marginBottom: 10 },
@@ -100,7 +103,7 @@ const S = {
   hint: { fontSize: 13, color: '#6b7280', lineHeight: 1.5, margin: '0 0 12px' },
   fieldHint: { fontSize: 12, color: '#6b7280', margin: '-4px 0 10px' },
   req: { color: '#dc2626' },
-  entry: { border: '1px solid #e5e7eb', borderRadius: 10, padding: '8px 12px', marginBottom: 8, background: '#fff' },
+  entry: { border: '1px solid #e2e8e4', borderLeft: `3px solid ${GREEN}`, borderRadius: 12, padding: '10px 13px', marginBottom: 9, background: '#fff', boxShadow: '0 1px 4px rgba(17,24,39,.05)' },
   entryTop: { display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' },
   entrySub: { display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 2 },
   btnMini: { padding: '3px 9px', borderRadius: 6, border: '1px solid #d1d5db', fontSize: 12, lineHeight: 1.5, cursor: 'pointer', fontWeight: 600, fontFamily: 'inherit', background: '#fff', color: '#374151' },
@@ -111,7 +114,7 @@ const S = {
   note: { fontSize: 13, color: '#4b5563', marginTop: 6 },
   qty: { fontWeight: 800, fontSize: 15, color: GREEN_DARK, whiteSpace: 'nowrap' },
   empty: { color: '#6b7280', fontSize: 14, padding: '10px 0' },
-  secttl: { fontSize: 15, fontWeight: 800, color: '#111827', margin: '20px 0 10px' },
+  secttl: { fontSize: 15, fontWeight: 800, color: '#14532d', margin: '22px 0 10px', borderLeft: `4px solid ${GREEN}`, paddingLeft: 10, lineHeight: 1.35 },
   toast: {
     position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', background: '#111827',
     color: '#fff', padding: '10px 16px', borderRadius: 10, fontSize: 14, zIndex: 50,
@@ -119,23 +122,58 @@ const S = {
   },
   grid2: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 16px' },
   statGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, marginBottom: 16 },
-  statCard: { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: 16, boxShadow: '0 1px 2px rgba(0,0,0,.05)' },
-  statLabel: { fontSize: 11, fontWeight: 800, color: '#6b7280', textTransform: 'uppercase', letterSpacing: 1 },
-  statVal: { fontSize: 26, fontWeight: 800, color: '#111827', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', marginTop: 4 },
+  statCard: { background: 'linear-gradient(180deg,#ffffff,#f6fbf7)', border: '1px solid #dcebe0', borderTop: `4px solid ${GREEN}`, borderRadius: 16, padding: 16, boxShadow: '0 4px 16px rgba(17,24,39,.07)' },
+  statLabel: { fontSize: 11, fontWeight: 800, color: GREEN_DARK, textTransform: 'uppercase', letterSpacing: 1, display: 'flex', alignItems: 'center', gap: 7 },
+  statVal: { fontSize: 32, fontWeight: 800, color: '#14532d', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', marginTop: 6, lineHeight: 1.1 },
   statSub: { fontSize: 13, color: '#4b5563', marginTop: 2 },
-  tableWrap: { overflowX: 'auto' },
+  tableWrap: { overflowX: 'auto', border: '1px solid #e2e8e4', borderRadius: 12, background: '#fff' },
   table: { width: '100%', borderCollapse: 'collapse', fontSize: 14 },
-  th: { textAlign: 'left', padding: '8px 10px', borderBottom: `2px solid ${GREEN_DARK}`, fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.5, color: '#374151', whiteSpace: 'nowrap' },
-  thR: { textAlign: 'right', padding: '8px 10px', borderBottom: `2px solid ${GREEN_DARK}`, fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.5, color: '#374151', whiteSpace: 'nowrap' },
-  td: { padding: '8px 10px', borderBottom: '1px solid #f3f4f6', verticalAlign: 'middle' },
-  tdR: { padding: '8px 10px', borderBottom: '1px solid #f3f4f6', verticalAlign: 'middle', textAlign: 'right', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' },
-  tdNum: { padding: '8px 10px', borderBottom: '1px solid #f3f4f6', verticalAlign: 'middle', textAlign: 'right', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontWeight: 700 },
+  th: { textAlign: 'left', padding: '11px 12px', background: '#eef7f0', borderBottom: `2px solid ${GREEN}`, fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.5, color: '#14532d', whiteSpace: 'nowrap' },
+  thR: { textAlign: 'right', padding: '11px 12px', background: '#eef7f0', borderBottom: `2px solid ${GREEN}`, fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.5, color: '#14532d', whiteSpace: 'nowrap' },
+  td: { padding: '11px 12px', borderBottom: '1px solid #edf2ee', verticalAlign: 'middle' },
+  tdR: { padding: '11px 12px', borderBottom: '1px solid #edf2ee', verticalAlign: 'middle', textAlign: 'right', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' },
+  tdNum: { padding: '11px 12px', borderBottom: '1px solid #edf2ee', verticalAlign: 'middle', textAlign: 'right', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontWeight: 700 },
+  iconChip: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 30, height: 30, borderRadius: 9, background: '#dcfce7', color: GREEN_DARK, flex: '0 0 auto' },
+  menuGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 },
+  menuCard: { display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', padding: '14px 16px', borderRadius: 14, border: '1px solid #dcebe0', background: 'linear-gradient(180deg,#ffffff,#f6fbf7)', cursor: 'pointer', fontFamily: 'inherit', boxShadow: '0 3px 12px rgba(17,24,39,.06)', color: '#111827' },
+  menuCardTtl: { fontWeight: 800, fontSize: 15, color: '#14532d' },
+  menuCardSub: { fontSize: 13, color: '#6b7280', marginTop: 2 },
   nightTag: { display: 'inline-block', fontSize: 11, fontWeight: 700, color: '#7c2d12', background: '#ffedd5', borderRadius: 6, padding: '2px 7px', marginLeft: 6 },
   tagShift: (shift) => ({
     display: 'inline-block', fontSize: 11, fontWeight: 700, color: shift === 'Malam' ? '#7c2d12' : GREEN_DARK,
     background: shift === 'Malam' ? '#ffedd5' : '#dcfce7', borderRadius: 6, padding: '2px 8px',
   }),
 };
+
+
+/* ---------- Ikon SVG inline (bukan emoji) ---------- */
+const ICON_PATHS = {
+  home: 'M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10M9.5 19.5v-5h5v5',
+  box: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8',
+  roll: 'M6 4h12v16H6zM6 8h12M9 16h6',
+  bag: 'M6 8h12l-1 12H7zM9 8V6a3 3 0 0 1 6 0v2',
+  gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1',
+  chart: 'M4 20V10M10 20V4M16 20v-8M21 20H3',
+  download: 'M12 4v11M7 11l5 5 5-5M4 20h16',
+  factory: 'M3 21V10l6 4v-4l6 4V6h6v15zM7 17h.01M12 17h.01M17 17h.01',
+};
+function Icon({ name, size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: '0 0 auto' }}>
+      <path d={ICON_PATHS[name] || ICON_PATHS.box} />
+    </svg>
+  );
+}
+const GLOBAL_CSS = `
+  * { -webkit-tap-highlight-color: transparent; }
+  button { transition: filter .15s ease, transform .1s ease, box-shadow .15s ease; }
+  button:hover { filter: brightness(1.05); }
+  button:active { transform: translateY(1px); }
+  input:focus, select:focus, textarea:focus { outline: 2px solid #86c79b; outline-offset: 1px; border-color: #15803d !important; }
+  table tbody tr:nth-child(even) { background: #f8fbf8; }
+  table tbody tr:hover { background: #eef7f0; }
+  @media (max-width: 640px) { table { font-size: 13px; } }
+`;
 
 const CATEGORIES = {
   'pasta-tas': { label: 'Pasta Mesin Tas', title: 'LAPORAN STOCK PASTA — MESIN TAS' },
@@ -2147,12 +2185,12 @@ export default function Page() {
 
   /* ---------- Tampilan utama ---------- */
   const NAV = [
-    { id: 'beranda', label: 'Beranda' },
-    { id: 'stok', label: 'Stok Bahan Baku' },
-    { id: 'sablon', label: 'Mesin Sablon' },
-    { id: 'tas', label: 'Mesin Tas' },
-    { id: 'injeksi', label: 'Mesin Injection' },
-    { id: 'hasil', label: 'Hasil Produksi' },
+    { id: 'beranda', label: 'Beranda', icon: 'home' },
+    { id: 'stok', label: 'Stok Bahan Baku', icon: 'box' },
+    { id: 'sablon', label: 'Mesin Sablon', icon: 'roll' },
+    { id: 'tas', label: 'Mesin Tas', icon: 'bag' },
+    { id: 'injeksi', label: 'Mesin Injection', icon: 'gear' },
+    { id: 'hasil', label: 'Hasil Produksi', icon: 'chart' },
   ];
 
   if (loading) {
@@ -2165,6 +2203,7 @@ export default function Page() {
 
   return (
     <div>
+      <style>{GLOBAL_CSS}</style>
       <header style={S.header}>
         <div style={S.headerInner}>
           <Logo size={44} />
@@ -2174,7 +2213,7 @@ export default function Page() {
           </div>
           <nav style={S.nav}>
             {NAV.map((n) => (
-              <button key={n.id} type="button" style={S.navBtn(tab === n.id)} onClick={() => setTab(n.id)}>{n.label}</button>
+              <button key={n.id} type="button" style={S.navBtn(tab === n.id)} onClick={() => setTab(n.id)} aria-pressed={tab === n.id}><Icon name={n.icon} size={17} />{n.label}</button>
             ))}
           </nav>
         </div>
@@ -2187,27 +2226,27 @@ export default function Page() {
               <p style={S.lead}>Ringkasan laporan pabrik hari ini — {fmtDateLong(today)}.</p>
               <div style={S.statGrid}>
                 <div style={S.statCard}>
-                  <div style={S.statLabel}>Produksi Hari Ini</div>
+                  <div style={S.statLabel}><span style={S.iconChip}><Icon name="factory" size={17} /></span>Produksi Hari Ini</div>
                   <div style={S.statVal}>{prodToday.length}</div>
                   <div style={S.statSub}>entri · Malam {prodShift(prodToday, 'Malam')} · Pagi {prodShift(prodToday, 'Pagi')}</div>
                 </div>
                 <div style={S.statCard}>
-                  <div style={S.statLabel}>Mesin Sablon Hari Ini</div>
+                  <div style={S.statLabel}><span style={S.iconChip}><Icon name="roll" size={17} /></span>Mesin Sablon Hari Ini</div>
                   <div style={S.statVal}>{prodTodaySablon.length}</div>
                   <div style={S.statSub}>entri · Malam {prodShift(prodTodaySablon, 'Malam')} · Pagi {prodShift(prodTodaySablon, 'Pagi')}</div>
                 </div>
                 <div style={S.statCard}>
-                  <div style={S.statLabel}>Mesin Tas Hari Ini</div>
+                  <div style={S.statLabel}><span style={S.iconChip}><Icon name="bag" size={17} /></span>Mesin Tas Hari Ini</div>
                   <div style={S.statVal}>{prodTodayTas.length}</div>
                   <div style={S.statSub}>entri · Malam {prodShift(prodTodayTas, 'Malam')} · Pagi {prodShift(prodTodayTas, 'Pagi')}</div>
                 </div>
                 <div style={S.statCard}>
-                  <div style={S.statLabel}>Mesin Injection Hari Ini</div>
+                  <div style={S.statLabel}><span style={S.iconChip}><Icon name="gear" size={17} /></span>Mesin Injection Hari Ini</div>
                   <div style={S.statVal}>{prodTodayInj.length + (injectionPcsEntries || []).filter((e) => e.date === today).length}</div>
                   <div style={S.statSub}>entri operator PCS {(injectionPcsEntries || []).filter((e) => e.date === today).length} · packing hari ini {fmtNum((packingEntries || []).filter((e) => e.date === today).reduce((a, e) => a + parseNumOr0(e.dus), 0))} DUS · sisa PCS {fmtNum(fgInjItems().reduce((a, it) => a + injSummary(doc, it).sisaPcs, 0))}</div>
                 </div>
                 <div style={S.statCard}>
-                  <div style={S.statLabel}>Total SOH Finish Good</div>
+                  <div style={S.statLabel}><span style={S.iconChip}><Icon name="chart" size={17} /></span>Total SOH Finish Good</div>
                   <div style={S.statVal}>{fmtNum(fgSohToday)}</div>
                   <div style={S.statSub}>Sablon {fmtNum(fgSohByCat('fg-sablon'))} · Injeksi {fmtNum(fgSohByCat('fg-injeksi'))} · Tas {fmtNum(fgSohByCat('fg-tas'))}</div>
                 </div>
@@ -2215,7 +2254,7 @@ export default function Page() {
               <div style={S.panel}>
                 <h3 style={S.h3}>Export Excel</h3>
                 <p style={S.hint}>Sekali klik mengunduh semuanya dalam satu file: Ringkasan, Stok, Sablon, Tas, Injection, Packing Injection, Hasil Produksi, dan Riwayat. Ini satu-satunya tombol export — tidak ada export terpisah di menu lain.</p>
-                <button type="button" style={{ ...S.btn, fontSize: 16, padding: '12px 22px' }} onClick={downloadAllXlsx}>Export Semua (.xlsx)</button>
+                <button type="button" style={{ ...S.btn, fontSize: 16, padding: '12px 22px' }} onClick={downloadAllXlsx}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Icon name="download" size={18} />Export Semua (.xlsx)</span></button>
               </div>
               <div style={S.panel}>
                 <h3 style={S.h3}>Sisa Bahan Baku</h3>
@@ -2230,13 +2269,20 @@ export default function Page() {
               </div>
               <div style={S.panel}>
                 <h3 style={S.h3}>Per Lini</h3>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button type="button" style={S.btnSmall} onClick={() => setTab('sablon')}>Mesin Sablon — {prodTodaySablon.length} entri hari ini</button>
-                  <button type="button" style={S.btnSmall} onClick={() => setTab('tas')}>Mesin Tas — {prodTodayTas.length} entri hari ini</button>
-                  <button type="button" style={S.btnSmall} onClick={() => { setInjSub('operator'); setTab('injeksi'); }}>Mesin Injection — {(injectionPcsEntries || []).filter((e) => e.date === today).length} entri hari ini</button>
-                  <button type="button" style={S.btnSmall} onClick={() => { setInjSub('packing'); setTab('injeksi'); }}>Packing Injection — {(packingEntries || []).filter((e) => e.date === today).length} entri hari ini</button>
-                  <button type="button" style={S.btnSmall} onClick={() => setTab('hasil')}>Hasil Produksi</button>
-                  <button type="button" style={S.btnSmall} onClick={() => setTab('stok')}>Stok Bahan Baku</button>
+                <div style={S.menuGrid}>
+                  {[
+                    { icon: 'roll', ttl: 'Mesin Sablon', sub: `${prodTodaySablon.length} entri hari ini`, go: () => setTab('sablon') },
+                    { icon: 'bag', ttl: 'Mesin Tas', sub: `${prodTodayTas.length} entri hari ini`, go: () => setTab('tas') },
+                    { icon: 'gear', ttl: 'Mesin Injection', sub: `${(injectionPcsEntries || []).filter((e) => e.date === today).length} entri operator hari ini`, go: () => { setInjSub('operator'); setTab('injeksi'); } },
+                    { icon: 'box', ttl: 'Packing Injection', sub: `${(packingEntries || []).filter((e) => e.date === today).length} entri packing hari ini`, go: () => { setInjSub('packing'); setTab('injeksi'); } },
+                    { icon: 'chart', ttl: 'Hasil Produksi', sub: 'Finish good Sablon, Tas, Injection', go: () => setTab('hasil') },
+                    { icon: 'box', ttl: 'Stok Bahan Baku', sub: 'Kartu stok dan laporan harian', go: () => setTab('stok') },
+                  ].map((m) => (
+                    <button key={m.ttl} type="button" style={S.menuCard} onClick={m.go}>
+                      <span style={{ ...S.iconChip, width: 42, height: 42, borderRadius: 12 }}><Icon name={m.icon} size={22} /></span>
+                      <span><span style={S.menuCardTtl}>{m.ttl}</span><span style={{ ...S.menuCardSub, display: 'block' }}>{m.sub}</span></span>
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>
