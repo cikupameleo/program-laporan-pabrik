@@ -1979,6 +1979,10 @@ export default function Page() {
   const renderPacking = () => {
     const date = packDate || todayWIB();
     const items = fgInjItems();
+    // Daftar Kode Barang sama persis dengan form Mesin Injection: pilihan dari
+    // Hasil Produksi opsi Mesin Injection (FG Injection berkode), dikelola
+    // lewat Kelola Barang di sana.
+    const fgOptions = items.filter((it) => normCode(it.code));
     const selItem = items.find((it) => it.id === packItemId) || null;
     const selIsi = selItem ? injIsiPerDus(selItem) : 0;
     const selSummary = selItem ? injSummary(doc, selItem) : null;
@@ -2006,10 +2010,11 @@ export default function Page() {
                 <label style={S.label} htmlFor="pack-item">Kode Barang <span style={S.req}>*</span></label>
                 <select id="pack-item" style={S.select} value={packItemId} onChange={(e) => setPackItemId(e.target.value)}>
                   <option value="">— Pilih kode barang —</option>
-                  {items.map((it) => <option key={it.id} value={it.id}>{it.code ? `${it.code} — ` : ''}{it.name}</option>)}
+                  {fgOptions.map((it) => <option key={it.id} value={it.id}>{it.code} — {it.name} ({it.unit})</option>)}
                 </select>
               </div>
             </div>
+            {!fgOptions.length ? <div style={S.warnBox}>⚠️ Daftar kode barang Mesin Injection masih kosong — tambah dulu lewat Hasil Produksi → Mesin Injection → Kelola Barang.</div> : null}
             {selItem && !selIsi ? <div style={S.warnBox}>⚠️ Isi per dus kode {selItem.code || selItem.name} belum diisi — pcs packing belum bisa dihitung. Isi dulu angka isi per dus-nya di tabel stok di bawah, atau lewat Hasil Produksi → Mesin Injection → Kelola Barang.</div> : null}
             {selItem && selIsi ? <p style={S.hint}>Isi per dus {selItem.code || selItem.name}: <strong>{fmtNum(selIsi)} pcs</strong> · sisa PCS belum terpacking: <strong>{fmtNum(sisaTersedia)} PCS</strong> (maksimal {fmtNum(Math.floor(sisaTersedia / selIsi))} dus)</p> : null}
             <div style={S.grid2}>
