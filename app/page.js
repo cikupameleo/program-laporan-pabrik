@@ -716,15 +716,6 @@ export default function Page() {
   }
 
   /* ---------- Export ---------- */
-  function downloadFile(name, text, type) {
-    const blob = new Blob([text], { type: type || 'text/plain;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 400);
-  }
   // Laporan stok harian (pasta/pigmen/fg) — dipakai Stok Bahan Baku & Hasil Produksi.
   function dailyReportData(date, cat) {
     const items = dailyItems.filter((it) => it.category === cat);
@@ -740,98 +731,6 @@ export default function Page() {
     const totIn = rows.reduce((a, r) => a + r.in, 0);
     const totOut = rows.reduce((a, r) => a + r.out, 0);
     return { title: CATEGORIES[cat].title, date, rows, totIn, totOut };
-  }
-  function downloadDailyTxt(date, cat) {
-    const d = dailyReportData(date, cat);
-    const lines = [];
-    lines.push('LAPORAN PABRIK — PT. MELEO MAHKOTA ABADI');
-    lines.push(d.title);
-    lines.push(fmtDateLong(date));
-    lines.push('');
-    lines.push('NO | KODE | NAMA BARANG | SATUAN | BEGIN | QTY IN | QTY OUT | SOH');
-    d.rows.forEach((r) => {
-      lines.push(`${r.no} | ${r.code} | ${r.name} | ${r.unit} | ${fmtNumCell(r.begin)} | ${fmtNum(r.in)} | ${fmtNum(r.out)} | ${fmtNum(r.soh)}`);
-    });
-    lines.push('');
-    lines.push(`TOTAL QTY IN: ${fmtNum(d.totIn)} — TOTAL QTY OUT: ${fmtNum(d.totOut)}`);
-    downloadFile(`laporan-stok-${cat}-${date}.txt`, lines.join('\n'));
-    showToast('Laporan .txt diunduh.');
-  }
-  function downloadDailyCsv(date, cat) {
-    const d = dailyReportData(date, cat);
-    const esc = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
-    const rows = [['no', 'kode', 'nama_barang', 'satuan', 'begin', 'qty_in', 'qty_out', 'soh']];
-    d.rows.forEach((r) => rows.push([r.no, r.code, r.name, r.unit, r.begin === '' ? '' : r.begin, r.in, r.out, r.soh]));
-    rows.push(['', '', 'TOTAL', '', '', d.totIn, d.totOut, '']);
-    downloadFile(`laporan-stok-${cat}-${date}.csv`, rows.map((r) => r.map(esc).join(',')).join('\n'), 'text/csv;charset=utf-8');
-    showToast('CSV diunduh.');
-  }
-  function downloadDailyXlsx(date, cat) {
-    try {
-      const d = dailyReportData(date, cat);
-      const wb = XLSX.utils.book_new();
-      wb.Props = { Title: `${d.title} — ${date}`, Subject: 'Laporan Pabrik PT Meleo Mahkota Abadi', Creator: 'Laporan Pabrik — PT. Meleo Mahkota Abadi', CreatedDate: new Date() };
-      const aoa = [[d.title], [fmtDateLong(date)], [], ['NO', 'KODE', 'NAMA BARANG', 'SATUAN', 'BEGIN', 'QTY IN', 'QTY OUT', 'SOH']];
-      d.rows.forEach((r) => aoa.push([r.no, r.code, r.name, r.unit, r.begin === '' ? '' : r.begin, r.in, r.out, r.soh]));
-      aoa.push([]);
-      aoa.push(['TOTAL', '', '', '', '', d.totIn, d.totOut, '']);
-      const ws = XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = [{ wch: 5 }, { wch: 10 }, { wch: 46 }, { wch: 8 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 12 }];
-      ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 7 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 7 } }];
-      XLSX.utils.book_append_sheet(wb, ws, 'Laporan Stok');
-      const sum = [['Ringkasan'], ['Laporan', d.title], ['Tanggal', fmtDateLong(date)], [], ['Total QTY IN', d.totIn], ['Total QTY OUT', d.totOut], ['Jumlah barang', d.rows.length]];
-      const wsSum = XLSX.utils.aoa_to_sheet(sum);
-      wsSum['!cols'] = [{ wch: 24 }, { wch: 52 }];
-      XLSX.utils.book_append_sheet(wb, wsSum, 'Ringkasan');
-      XLSX.writeFile(wb, `laporan-stok-${cat}-${date}.xlsx`);
-      showToast('File Excel (.xlsx) diunduh — 2 sheet: Laporan Stok, Ringkasan.');
-    } catch {
-      showToast('Gagal membuat file Excel — coba lagi, atau pakai Unduh CSV.');
-    }
-  }
-  // Export kartu stok satu material.
-  function downloadCardXlsx(material) {
-    try {
-      const rows = cardRows(doc, material.id);
-      const wb = XLSX.utils.book_new();
-      wb.Props = { Title: `Kartu Stok ${material.name}`, Subject: 'Laporan Pabrik PT Meleo Mahkota Abadi', Creator: 'Laporan Pabrik — PT. Meleo Mahkota Abadi', CreatedDate: new Date() };
-      const aoa = [[`KARTU STOK — ${material.name}`], ...(material.line === 'tas' ? [[`Jenis: ${jenisLabel(materialJenis(material))}`]] : []), [`Supplier: ${material.supplier}`], [`Berat / Ukuran: ${material.spec}`], [`Satuan: ${material.unit}`], [`Sisa terakhir: ${fmtNum(cardBalance(doc, material.id))} ${material.unit}`], [], ['NO', 'TANGGAL', 'KETERANGAN', 'MASUK', 'KELUAR', 'SISA']];
-      rows.forEach((e, i) => aoa.push([i + 1, e.date || '', e.note || '', e.type === 'KB' ? '' : parseNumOr0(e.masuk), e.type === 'KB' ? parseNumOr0(e.keluar) : '', e.sisa]));
-      const ws = XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = [{ wch: 5 }, { wch: 13 }, { wch: 48 }, { wch: 12 }, { wch: 12 }, { wch: 12 }];
-      XLSX.utils.book_append_sheet(wb, ws, 'Kartu Stok');
-      const wsSum = XLSX.utils.aoa_to_sheet([['Ringkasan'], ['Material', material.name], ['Supplier', material.supplier], ['Sisa terakhir', cardBalance(doc, material.id), material.unit], ['Jumlah mutasi', rows.length]]);
-      wsSum['!cols'] = [{ wch: 24 }, { wch: 48 }];
-      XLSX.utils.book_append_sheet(wb, wsSum, 'Ringkasan');
-      XLSX.writeFile(wb, `kartu-stok-${material.id}.xlsx`);
-      showToast('File Excel (.xlsx) kartu stok diunduh.');
-    } catch {
-      showToast('Gagal membuat file Excel — coba lagi.');
-    }
-  }
-  // Export produksi satu lini satu tanggal.
-  function downloadProdXlsx(line, date) {
-    try {
-      const list = (productionEntries || []).filter((e) => e.line === line && e.date === date);
-      const wb = XLSX.utils.book_new();
-      const title = `LAPORAN HARIAN PRODUKSI ${LINE_LABEL[line].toUpperCase()}`;
-      wb.Props = { Title: `${title} — ${date}`, Subject: 'Laporan Pabrik PT Meleo Mahkota Abadi', Creator: 'Laporan Pabrik — PT. Meleo Mahkota Abadi', CreatedDate: new Date() };
-      const aoa = [[title], [fmtDateLong(date)], [], ['NO', 'MESIN', 'OPERATOR', 'KODE', 'PRODUK', 'HASIL', 'SATUAN', 'SHIFT']];
-      const ordered = [...list].sort((a, b) => (a.shift === b.shift ? 0 : a.shift === 'Malam' ? -1 : 1));
-      ordered.forEach((e, i) => aoa.push([i + 1, e.machine, e.operator, e.code || '', e.product, e.qty, e.unit, e.shift]));
-      const ws = XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = [{ wch: 5 }, { wch: 18 }, { wch: 24 }, { wch: 10 }, { wch: 40 }, { wch: 12 }, { wch: 9 }, { wch: 9 }];
-      XLSX.utils.book_append_sheet(wb, ws, 'Produksi');
-      const note = (dailyNotes || {})[`${line}|${date}`] || '';
-      const sum = [['Ringkasan'], ['Laporan', title], ['Tanggal', fmtDateLong(date)], ['Jumlah entri', list.length], ['Shift Malam', list.filter((e) => e.shift === 'Malam').length, 'entri'], ['Shift Pagi', list.filter((e) => e.shift === 'Pagi').length, 'entri'], [], ['Note harian', note]];
-      const wsSum = XLSX.utils.aoa_to_sheet(sum);
-      wsSum['!cols'] = [{ wch: 20 }, { wch: 60 }];
-      XLSX.utils.book_append_sheet(wb, wsSum, 'Ringkasan');
-      XLSX.writeFile(wb, `produksi-${line}-${date}.xlsx`);
-      showToast('File Excel (.xlsx) produksi diunduh.');
-    } catch {
-      showToast('Gagal membuat file Excel — coba lagi.');
-    }
   }
 
   /* ---------- Export Excel semua menu + Export Semua ---------- */
@@ -885,43 +784,6 @@ export default function Page() {
       materials.filter((m) => m.line === sub.id).forEach((m) => aoa.push([m.name, jenisLabel(materialJenis(m)), m.supplier || '', m.spec || '', m.unit, cardBalance(doc, m.id)]));
     });
     return aoa;
-  }
-  // Export menu Stok Bahan Baku: opsi aktif (Tas/Injection) beserta kelompok
-  // Pasta, Pigmen, bahan baku utama, dan kartu stok material terpilih.
-  function downloadStokXlsx() {
-    try {
-      const date = sDate || todayWIB();
-      const wb = XLSX.utils.book_new();
-      const lineLabel = stokSub === 'tas' ? 'MESIN TAS' : 'MESIN INJECTION';
-      const aoa = [[`STOK BAHAN BAKU ${lineLabel}`], [fmtDateLong(date)]];
-      STOK_GROUPS.forEach((g) => {
-        aoa.push([]);
-        dailyAoa(date, stokCat(g.key, stokSub)).forEach((r) => aoa.push(r));
-      });
-      aoa.push([], [`LAPORAN HARIAN BAHAN BAKU ${lineLabel}`], ['NO', 'MATERIAL', 'JENIS', 'SATUAN', 'BEGIN', 'QTY IN', 'QTY OUT', 'SOH', 'KETERANGAN']);
-      materials.filter((m) => m.line === stokSub).forEach((m, i) => { const r = matDailyRow(doc, m.id, date); aoa.push([i + 1, m.name, jenisLabel(materialJenis(m)), m.unit, r.begin, r.in, r.out, r.soh, r.ket]); });
-      sheetFromAoa(wb, 'Stok Bahan Baku', aoa, [5, 40, 10, 12, 12, 12, 12, 40]);
-      if (cardMat && cardMat.line === stokSub) {
-        const rows = cardRows(doc, cardMat.id);
-        const kaoa = [[`KARTU STOK — ${cardMat.name}`], [], ['NO', 'TANGGAL', 'KETERANGAN', 'MASUK', 'KELUAR', 'SISA']];
-        rows.forEach((e, i) => kaoa.push([i + 1, e.date || '', e.note || '', e.type === 'KB' ? '' : parseNumOr0(e.masuk), e.type === 'KB' ? parseNumOr0(e.keluar) : '', e.sisa]));
-        sheetFromAoa(wb, 'Kartu Stok', kaoa, [5, 13, 48, 12, 12, 12]);
-      }
-      XLSX.writeFile(wb, `stok-bahan-baku-${stokSub}-${date}.xlsx`);
-      showToast('File Excel (.xlsx) Stok Bahan Baku diunduh.');
-    } catch { showToast('Gagal membuat file Excel — coba lagi.'); }
-  }
-  // Export menu Mesin Injection: sheet entri operator PCS + entri packing
-  // (tanggal terpilih) + stok Injection.
-  function downloadInjectionXlsx(date) {
-    try {
-      const wb = XLSX.utils.book_new();
-      sheetFromAoa(wb, 'Injection', injEntriesAoa((injectionPcsEntries || []).filter((e) => e.date === date)), [5, 13, 18, 24, 10, 40, 13, 9]);
-      sheetFromAoa(wb, 'Packing Injection', packingAoa((packingEntries || []).filter((e) => e.date === date)), [5, 13, 10, 40, 10, 18, 16, 34, 9]);
-      sheetFromAoa(wb, 'Stok Injection', injStockAoa(), [10, 42, 16, 18, 16, 24, 16, 22]);
-      XLSX.writeFile(wb, `produksi-injection-${date}.xlsx`);
-      showToast('File Excel (.xlsx) Mesin Injection diunduh — sheet Injection, Packing Injection, dan Stok Injection.');
-    } catch { showToast('Gagal membuat file Excel — coba lagi.'); }
   }
   // Export Semua (Beranda): satu file rangkuman hasil mesin & produksi.
   function downloadAllXlsx() {
@@ -1184,10 +1046,6 @@ export default function Page() {
     return (
       <div style={S.panel} key={cat}>
         <h3 style={S.h3}>{group.label} — {stokSub === 'tas' ? 'Mesin Tas' : 'Mesin Injection'}</h3>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
-          <button type="button" style={S.btnSec} onClick={() => downloadDailyTxt(date, cat)}>Unduh .txt</button>
-          <button type="button" style={S.btnSec} onClick={() => downloadDailyCsv(date, cat)}>Unduh CSV</button>
-        </div>
         {!items.length ? <div style={S.empty}>Belum ada barang {group.label.toLowerCase()} untuk {stokSub === 'tas' ? 'Mesin Tas' : 'Mesin Injection'} — tambah lewat Kelola Barang di bawah.</div> : renderDailyTable(date, cat, stokSearch)}
         <div style={{ marginTop: 16 }}>
           <button type="button" style={S.btnSec} onClick={() => { setManageItemsCat(open ? '' : cat); setItEditId(null); setItCode(''); setItName(''); setItUnit(group.key === 'pasta' ? 'EMBER' : 'KG'); }}>{open ? 'Tutup Kelola Barang' : `Kelola Barang ${group.label} (tambah / ubah / hapus)`}</button>
@@ -1450,7 +1308,6 @@ export default function Page() {
                   setPQty((prev) => ({ ...prev, [line]: '' }));
                 }}>Batal Edit</button>
               ) : null}
-              <button type="button" style={S.btnSec} onClick={() => downloadProdXlsx(line, date)}>Export Excel (.xlsx)</button>
             </div>
           </form>
         </div>
@@ -1837,7 +1694,6 @@ export default function Page() {
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="submit" style={S.btn}>{injEditId ? 'Simpan Perubahan' : 'Simpan Hasil Mesin Injection'}</button>
               {injEditId ? <button type="button" style={S.btnSec} onClick={() => { setInjEditId(null); setInjQty(''); setInjItemId(''); setInjProduct(''); setPMachine((prev) => ({ ...prev, injeksi: '' })); setPOperator((prev) => ({ ...prev, injeksi: '' })); }}>Batal Edit</button> : null}
-              <button type="button" style={S.btnSec} onClick={() => downloadInjectionXlsx(date)}>Export Excel (.xlsx)</button>
             </div>
           </form>
         </div>
@@ -2102,7 +1958,6 @@ export default function Page() {
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="submit" style={S.btn} disabled={kurang || (selItem && !selIsi)}>{packEditId ? 'Simpan Perubahan' : 'Simpan Packing'}</button>
               {packEditId ? <button type="button" style={S.btnSec} onClick={() => { setPackEditId(null); setPackDus(''); setPackNames(['']); }}>Batal Edit</button> : null}
-              <button type="button" style={S.btnSec} onClick={() => downloadInjectionXlsx(date)}>Export Excel (.xlsx)</button>
             </div>
           </form>
         </div>
@@ -2210,7 +2065,7 @@ export default function Page() {
               </div>
               <div style={S.panel}>
                 <h3 style={S.h3}>Export Excel</h3>
-                <p style={S.hint}>Satu file rangkuman hasil mesin dan produksi: Ringkasan, Stok, Sablon, Tas, Injection, Packing Injection, Hasil Produksi, dan Riwayat. Tiap menu juga punya tombol Export Excel sendiri.</p>
+                <p style={S.hint}>Sekali klik mengunduh semuanya dalam satu file: Ringkasan, Stok, Sablon, Tas, Injection, Packing Injection, Hasil Produksi, dan Riwayat. Ini satu-satunya tombol export — tidak ada export terpisah di menu lain.</p>
                 <button type="button" style={{ ...S.btn, fontSize: 16, padding: '12px 22px' }} onClick={downloadAllXlsx}>Export Semua (.xlsx)</button>
               </div>
               <div style={S.panel}>
@@ -2251,7 +2106,6 @@ export default function Page() {
                 <label style={{ ...S.label, marginBottom: 0 }} htmlFor="sdate">Tanggal</label>
                 <input id="sdate" type="date" style={{ ...S.input, width: 180, marginBottom: 0 }} value={sDate || today} onChange={(e) => setSDate(e.target.value)} />
                 <input type="text" value={stokSearch} onChange={(e) => setStokSearch(e.target.value)} placeholder="Cari nama barang/material..." aria-label="Cari nama barang atau material" style={{ ...S.input, width: 260, marginBottom: 0 }} />
-                <button type="button" style={S.btnSec} onClick={() => downloadStokXlsx()}>Export Excel (.xlsx)</button>
               </div>
 
               {STOK_GROUPS.map((g) => renderStokDailyGroup(g))}
@@ -2291,7 +2145,7 @@ export default function Page() {
                       <div style={S.empty}>Belum ada material{stokSub === 'tas' ? ` ${jenisLabel(tasJenis)}` : ''} — tambah lewat Kelola Material di bawah.</div>
                     )}
                     <div style={{ marginBottom: 14 }}>
-                      <button type="button" style={S.btn} onClick={() => { if (!manageMat) { setMatLine(stokSub); setMatJenis(tasJenis); } setManageMat(!manageMat); }}>{manageMat ? 'Tutup Kelola Material' : (stokSub === 'tas' ? 'Kelola Material Spunbond / Tali (tambah / ubah / hapus)' : 'Kelola Material (tambah / ubah / hapus)')}</button>
+                      <button type="button" style={S.btnSec} onClick={() => { if (!manageMat) { setMatLine(stokSub); setMatJenis(tasJenis); } setManageMat(!manageMat); }}>{manageMat ? 'Tutup Kelola Material' : (stokSub === 'tas' ? 'Kelola Material Spunbond / Tali (tambah / ubah / hapus)' : 'Kelola Material (tambah / ubah / hapus)')}</button>
                       <p style={S.hint}>Satu pintu untuk menambah, mengubah, dan menghapus material{stokSub === 'tas' ? ' spunbond dan tali' : ''}.</p>
                     </div>
                     {manageMat && (
@@ -2370,7 +2224,7 @@ export default function Page() {
                           <div><strong>BERAT / UKURAN:</strong> {cardMat.spec || '—'}</div>
                           <div><strong>SATUAN:</strong> {cardMat.unit}</div>
                           <div><strong>SUPPLIER:</strong> {cardMat.supplier || '—'}</div>
-                          <div style={{ marginTop: 6 }}><strong>SISA STOK:</strong> <span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 800, fontSize: 22, color: '#166534' }}>{fmtNum(cardBalance(doc, cardMat.id))} {cardMat.unit}</span></div>
+                          <div><strong>SISA STOK:</strong> {fmtNum(cardBalance(doc, cardMat.id))} {cardMat.unit}</div>
                         </div>
                         <form onSubmit={submitMutation}>
                           <div style={S.grid2}>
@@ -2403,7 +2257,6 @@ export default function Page() {
                           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                             <button type="submit" style={S.btn}>{mEditId ? 'Simpan Perubahan' : 'Tambah Mutasi'}</button>
                             {mEditId ? <button type="button" style={S.btnSec} onClick={() => { setMEditId(null); setMDate(''); setMNote(''); setMQty(''); setMNight(false); setMType('KB'); }}>Batal Edit</button> : null}
-                            <button type="button" style={S.btnSec} onClick={() => downloadCardXlsx(cardMat)}>Export Excel Kartu Stok (.xlsx)</button>
                           </div>
                         </form>
                         <h4 style={S.secttl}>Riwayat Mutasi</h4>
@@ -2517,9 +2370,6 @@ export default function Page() {
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
                   <label style={{ ...S.label, marginBottom: 0 }} htmlFor="hdate">Tanggal</label>
                   <input id="hdate" type="date" style={{ ...S.input, width: 180, marginBottom: 0 }} value={hDate || today} onChange={(e) => setHDate(e.target.value)} />
-                  <button type="button" style={S.btnSec} onClick={() => downloadDailyTxt(hDate || today, LINE_FG[hLine])}>Unduh .txt</button>
-                  <button type="button" style={S.btnSec} onClick={() => downloadDailyCsv(hDate || today, LINE_FG[hLine])}>Unduh CSV</button>
-                  <button type="button" style={S.btnSec} onClick={() => downloadDailyXlsx(hDate || today, LINE_FG[hLine])}>Export Excel (.xlsx)</button>
                 </div>
                 <input type="text" value={hasilSearch} onChange={(e) => setHasilSearch(e.target.value)} placeholder="Cari nama barang..." aria-label="Cari nama barang" style={{ ...S.input, maxWidth: 340, marginBottom: 12 }} />
                 {renderDailyTable(hDate || today, LINE_FG[hLine], hasilSearch)}
