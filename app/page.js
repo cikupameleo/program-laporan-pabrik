@@ -138,8 +138,10 @@ const S = {
 };
 
 const CATEGORIES = {
-  pasta: { label: 'Pasta', title: 'LAPORAN STOCK PASTA' },
-  pigmen: { label: 'Pigmen', title: 'LAPORAN STOCK PIGMEN' },
+  'pasta-tas': { label: 'Pasta Mesin Tas', title: 'LAPORAN STOCK PASTA — MESIN TAS' },
+  'pigmen-tas': { label: 'Pigmen Mesin Tas', title: 'LAPORAN STOCK PIGMEN — MESIN TAS' },
+  'pasta-injeksi': { label: 'Pasta Mesin Injection', title: 'LAPORAN STOCK PASTA — MESIN INJECTION' },
+  'pigmen-injeksi': { label: 'Pigmen Mesin Injection', title: 'LAPORAN STOCK PIGMEN — MESIN INJECTION' },
   'fg-injeksi': { label: 'Finish Good Injeksi', title: 'LAPORAN STOCK PRODUKSI FINISH GOOD — MESIN INJECTION' },
   'fg-tas': { label: 'Finish Good Tas', title: 'LAPORAN STOCK PRODUKSI FINISH GOOD — MESIN TAS' },
   'fg-sablon': { label: 'Finish Good Sablon', title: 'LAPORAN STOCK PRODUKSI FINISH GOOD — MESIN SABLON' },
@@ -148,12 +150,17 @@ const CATEGORIES = {
 const LINE_FG = { sablon: 'fg-sablon', tas: 'fg-tas', injeksi: 'fg-injeksi' };
 const FG_LINE = { 'fg-sablon': 'sablon', 'fg-tas': 'tas', 'fg-injeksi': 'injeksi' };
 const LINE_LABEL = { sablon: 'Mesin Sablon', tas: 'Mesin Tas', injeksi: 'Mesin Injection' };
+// Stok Bahan Baku: dua opsi saja. Di dalam tiap opsi ada kelompok Pasta,
+// Pigmen, dan Bahan Baku utama mesin itu.
 const STOCK_SUBS = [
-  { id: 'pasta', label: 'Pasta' },
-  { id: 'pigmen', label: 'Pigmen' },
   { id: 'tas', label: 'Bahan Baku Mesin Tas' },
   { id: 'injeksi', label: 'Bahan Baku Mesin Injection' },
 ];
+const STOK_GROUPS = [
+  { key: 'pasta', label: 'Pasta' },
+  { key: 'pigmen', label: 'Pigmen' },
+];
+const stokCat = (group, line) => `${group}-${line}`;
 const PROD_UNITS = ['PCS', 'ROLL', 'DUS', 'BALL'];
 const CIKUPA_NOTE = 'STOCK BAHAN MCD PINK, DAN REDDOG BELUM DI KURANGI PEMAKAIAN SHIF INI';
 
@@ -207,7 +214,7 @@ function autoIndex(doc) {
 // ATAU namanya sama dengan nama finish good. Kode menggantikan syarat nama,
 // tapi satuan tetap harus sama. Entri lama tanpa kode tetap masuk lewat nama+satuan.
 // Kategori fg-* hanya dari lini pasangannya (fg-sablon dari sablon, dst);
-// pasta & pigmen selalu 0 (bahan baku tetap diisi manual).
+// pasta & pigmen (tas/injection) selalu 0 (bahan baku tetap diisi manual).
 function autoInOf(doc, date, cat, item) {
   if (!item || !FG_LINE[cat]) return 0;
   const line = FG_LINE[cat];
@@ -398,12 +405,12 @@ export default function Page() {
   const toastTimer = useRef(null);
 
   // Stok Bahan Baku
-  const [stokSub, setStokSub] = useState('pasta');
+  const [stokSub, setStokSub] = useState('tas');
   const [stokSearch, setStokSearch] = useState('');
   const [sDate, setSDate] = useState('');
   const [cardMatId, setCardMatId] = useState('');
   const [manageMat, setManageMat] = useState(false);
-  const [manageItems, setManageItems] = useState(false);
+  const [manageItemsCat, setManageItemsCat] = useState(''); // kategori pasta/pigmen yang sedang dikelola
   const [manageCikupa, setManageCikupa] = useState(false);
   // Toggle "Kelola Mutasi (edit/hapus)" riwayat mutasi kartu material (per lini, default tertutup)
   const [manageMut, setManageMut] = useState({ tas: false, injeksi: false });
@@ -859,37 +866,49 @@ export default function Page() {
     aoa.push([]); aoa.push(['TOTAL', '', '', '', '', d.totIn, d.totOut, '']);
     return aoa;
   }
+  // Sheet Stok (Export Semua): kedua opsi bahan baku beserta kelompoknya.
   function stokAoa(date) {
-    const aoa = [['STOK BAHAN BAKU'], [fmtDateLong(date)], []];
-    ['pasta', 'pigmen'].forEach((cat) => { dailyAoa(date, cat).forEach((r) => aoa.push(r)); aoa.push([]); });
-    aoa.push(['SISA BAHAN BAKU (KARTU STOK)'], ['MATERIAL', 'LINI', 'SUPPLIER', 'UKURAN', 'SATUAN', 'SISA']);
-    materials.forEach((m) => aoa.push([m.name, m.line === 'tas' ? 'Mesin Tas' : 'Mesin Injection', m.supplier || '', m.spec || '', m.unit, cardBalance(doc, m.id)]));
-    aoa.push([]); aoa.push(['STOK BAHAN SPUNBOND DI CIKUPA'], ['WARNA BAHAN', 'NAMA PT', 'UKURAN', 'JUMLAH ROLL', 'KETERANGAN']);
-    cikupa.forEach((r) => aoa.push([r.name, r.supplier || '', r.spec || '', r.qty, r.note || '']));
-    aoa.push(['TOTAL ROLL CIKUPA', '', '', cikupa.reduce((a, r) => a + parseNumOr0(r.qty), 0), '']);
+    const aoa = [['STOK BAHAN BAKU'], [fmtDateLong(date)]];
+    STOCK_SUBS.forEach((sub) => {
+      aoa.push([], [`=== ${sub.label.toUpperCase()} ===`]);
+      STOK_GROUPS.forEach((g) => {
+        aoa.push([]);
+        dailyAoa(date, stokCat(g.key, sub.id)).forEach((r) => aoa.push(r));
+      });
+      aoa.push([], [`SISA BAHAN BAKU ${sub.id === 'tas' ? 'MESIN TAS' : 'MESIN INJECTION'} (KARTU STOK)`], ['MATERIAL', 'SUPPLIER', 'UKURAN', 'SATUAN', 'SISA']);
+      materials.filter((m) => m.line === sub.id).forEach((m) => aoa.push([m.name, m.supplier || '', m.spec || '', m.unit, cardBalance(doc, m.id)]));
+      if (sub.id === 'tas') {
+        aoa.push([]); aoa.push(['STOK BAHAN SPUNBOND DI CIKUPA'], ['WARNA BAHAN', 'NAMA PT', 'UKURAN', 'JUMLAH ROLL', 'KETERANGAN']);
+        cikupa.forEach((r) => aoa.push([r.name, r.supplier || '', r.spec || '', r.qty, r.note || '']));
+        aoa.push(['TOTAL ROLL CIKUPA', '', '', cikupa.reduce((a, r) => a + parseNumOr0(r.qty), 0), '']);
+      }
+    });
     return aoa;
   }
-  // Export menu Stok Bahan Baku (sub aktif: pasta/pigmen/bahan tas/bahan injection).
+  // Export menu Stok Bahan Baku: opsi aktif (Tas/Injection) beserta kelompok
+  // Pasta, Pigmen, bahan baku utama, dan kartu stok material terpilih.
   function downloadStokXlsx() {
     try {
       const date = sDate || todayWIB();
       const wb = XLSX.utils.book_new();
-      if (isDailyCat) {
-        sheetFromAoa(wb, CATEGORIES[stokSub].label, dailyAoa(date, stokSub), [5, 10, 46, 8, 12, 12, 12, 12]);
-      } else {
-        const aoa = [[`LAPORAN HARIAN BAHAN BAKU ${stokSub === 'tas' ? 'MESIN TAS' : 'MESIN INJECTION'}`], [fmtDateLong(date)], [], ['NO', 'MATERIAL', 'SATUAN', 'BEGIN', 'QTY IN', 'QTY OUT', 'SOH', 'KETERANGAN']];
-        materials.filter((m) => m.line === stokSub).forEach((m, i) => { const r = matDailyRow(doc, m.id, date); aoa.push([i + 1, m.name, m.unit, r.begin, r.in, r.out, r.soh, r.ket]); });
-        if (stokSub === 'tas') {
-          aoa.push([]); aoa.push(['STOK BAHAN SPUNBOND DI CIKUPA'], ['WARNA BAHAN', 'NAMA PT', 'UKURAN', 'JUMLAH ROLL', 'KETERANGAN']);
-          cikupa.forEach((r) => aoa.push([r.name, r.supplier || '', r.spec || '', r.qty, r.note || '']));
-        }
-        sheetFromAoa(wb, 'Stok Bahan Baku', aoa, [5, 40, 10, 12, 12, 12, 12, 40]);
-        if (cardMat) {
-          const rows = cardRows(doc, cardMat.id);
-          const kaoa = [[`KARTU STOK — ${cardMat.name}`], [], ['NO', 'TANGGAL', 'KETERANGAN', 'MASUK', 'KELUAR', 'SISA']];
-          rows.forEach((e, i) => kaoa.push([i + 1, e.date || '', e.note || '', e.type === 'KB' ? '' : parseNumOr0(e.masuk), e.type === 'KB' ? parseNumOr0(e.keluar) : '', e.sisa]));
-          sheetFromAoa(wb, 'Kartu Stok', kaoa, [5, 13, 48, 12, 12, 12]);
-        }
+      const lineLabel = stokSub === 'tas' ? 'MESIN TAS' : 'MESIN INJECTION';
+      const aoa = [[`STOK BAHAN BAKU ${lineLabel}`], [fmtDateLong(date)]];
+      STOK_GROUPS.forEach((g) => {
+        aoa.push([]);
+        dailyAoa(date, stokCat(g.key, stokSub)).forEach((r) => aoa.push(r));
+      });
+      aoa.push([], [`LAPORAN HARIAN BAHAN BAKU ${lineLabel}`], ['NO', 'MATERIAL', 'SATUAN', 'BEGIN', 'QTY IN', 'QTY OUT', 'SOH', 'KETERANGAN']);
+      materials.filter((m) => m.line === stokSub).forEach((m, i) => { const r = matDailyRow(doc, m.id, date); aoa.push([i + 1, m.name, m.unit, r.begin, r.in, r.out, r.soh, r.ket]); });
+      if (stokSub === 'tas') {
+        aoa.push([]); aoa.push(['STOK BAHAN SPUNBOND DI CIKUPA'], ['WARNA BAHAN', 'NAMA PT', 'UKURAN', 'JUMLAH ROLL', 'KETERANGAN']);
+        cikupa.forEach((r) => aoa.push([r.name, r.supplier || '', r.spec || '', r.qty, r.note || '']));
+      }
+      sheetFromAoa(wb, 'Stok Bahan Baku', aoa, [5, 40, 10, 12, 12, 12, 12, 40]);
+      if (cardMat && cardMat.line === stokSub) {
+        const rows = cardRows(doc, cardMat.id);
+        const kaoa = [[`KARTU STOK — ${cardMat.name}`], [], ['NO', 'TANGGAL', 'KETERANGAN', 'MASUK', 'KELUAR', 'SISA']];
+        rows.forEach((e, i) => kaoa.push([i + 1, e.date || '', e.note || '', e.type === 'KB' ? '' : parseNumOr0(e.masuk), e.type === 'KB' ? parseNumOr0(e.keluar) : '', e.sisa]));
+        sheetFromAoa(wb, 'Kartu Stok', kaoa, [5, 13, 48, 12, 12, 12]);
       }
       XLSX.writeFile(wb, `stok-bahan-baku-${stokSub}-${date}.xlsx`);
       showToast('File Excel (.xlsx) Stok Bahan Baku diunduh.');
@@ -973,7 +992,6 @@ export default function Page() {
   const cikupaTotal = (cikupa || []).reduce((a, r) => a + parseNumOr0(r.qty), 0);
 
   /* ---------- Stok Bahan Baku ---------- */
-  const isDailyCat = stokSub === 'pasta' || stokSub === 'pigmen';
   const cardMaterials = materials.filter((m) => m.line === stokSub);
   const stokQ = stokSearch.trim().toLowerCase();
   const cardMaterialsShown = stokQ
@@ -1040,12 +1058,12 @@ export default function Page() {
     saveDoc({ ...doc, materials: materials.filter((m) => m.id !== id), stockEntries: stockEntries.filter((x) => x.materialId !== id) });
     if (cardMatId === id) setCardMatId('');
   }
-  function submitItem(e) {
+  function submitItem(cat, e) {
     e.preventDefault();
     const name = itName.trim().toUpperCase();
     if (!name) return showToast('Nama barang wajib diisi.');
-    if (!isDailyCat) return;
-    const rec = { id: itEditId || uid(), category: stokSub, code: itCode.trim(), name, unit: itUnit.trim().toUpperCase() || 'DUS' };
+    if (!CATEGORIES[cat] || cat.startsWith('fg')) return;
+    const rec = { id: itEditId || uid(), category: cat, code: itCode.trim(), name, unit: itUnit.trim().toUpperCase() || 'DUS' };
     const next = { ...doc, dailyItems: itEditId ? dailyItems.map((x) => (x.id === itEditId ? rec : x)) : [...dailyItems, rec] };
     saveDoc(next);
     setItCode(''); setItName(''); setItUnit('DUS'); setItEditId(null);
@@ -1096,8 +1114,6 @@ export default function Page() {
     if (!window.confirm('Hapus baris Cikupa ini?')) return;
     saveDoc({ ...doc, cikupa: cikupa.filter((_, j) => j !== i) });
   }
-
-  const dailyRows = isDailyCat ? dailyReportData(sDate || today, stokSub) : null;
 
   const renderDailyTable = (date, cat, query = '') => {
     const d = dailyReportData(date, cat);
@@ -1182,6 +1198,61 @@ export default function Page() {
           </table>
         </div>
         <p style={S.hint}>BEGIN terisi otomatis dari SOH hari sebelumnya dan bisa dikoreksi manual. Angka boleh pakai koma desimal (contoh: 7,2). SOH = BEGIN + QTY IN − QTY OUT.{cat.startsWith('fg') ? ' QTY IN = isian manual + hasil produksi otomatis; isi Kode Barang di entri produksi, atau nama produk dan satuan harus sama dengan finish good.' : ''}</p>
+      </div>
+    );
+  };
+
+  // Panel satu kelompok Pasta/Pigmen di dalam opsi Bahan Baku Mesin Tas/Injection:
+  // laporan harian BEGIN/QTY IN/QTY OUT/SOH + Kelola Barang kelompok itu.
+  const renderStokDailyGroup = (group) => {
+    const cat = stokCat(group.key, stokSub);
+    const date = sDate || today;
+    const items = dailyItems.filter((it) => it.category === cat);
+    const open = manageItemsCat === cat;
+    return (
+      <div style={S.panel} key={cat}>
+        <h3 style={S.h3}>{group.label} — {stokSub === 'tas' ? 'Mesin Tas' : 'Mesin Injection'}</h3>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+          <button type="button" style={S.btnSec} onClick={() => downloadDailyTxt(date, cat)}>Unduh .txt</button>
+          <button type="button" style={S.btnSec} onClick={() => downloadDailyCsv(date, cat)}>Unduh CSV</button>
+        </div>
+        {!items.length ? <div style={S.empty}>Belum ada barang {group.label.toLowerCase()} untuk {stokSub === 'tas' ? 'Mesin Tas' : 'Mesin Injection'} — tambah lewat Kelola Barang di bawah.</div> : renderDailyTable(date, cat, stokSearch)}
+        <div style={{ marginTop: 16 }}>
+          <button type="button" style={S.btnSec} onClick={() => { setManageItemsCat(open ? '' : cat); setItEditId(null); setItCode(''); setItName(''); setItUnit(group.key === 'pasta' ? 'EMBER' : 'KG'); }}>{open ? 'Tutup Kelola Barang' : `Kelola Barang ${group.label} (tambah / ubah / hapus)`}</button>
+        </div>
+        {open && (
+          <div style={{ marginTop: 14, borderTop: '1px solid #e5e7eb', paddingTop: 14 }}>
+            <form onSubmit={(e) => submitItem(cat, e)}>
+              <div style={S.grid2}>
+                <div>
+                  <label style={S.label}>Kode (boleh kosong)</label>
+                  <input type="text" style={S.input} value={itCode} onChange={(e) => setItCode(e.target.value)} placeholder="Contoh: 40001" />
+                </div>
+                <div>
+                  <label style={S.label}>Satuan</label>
+                  <input type="text" style={S.input} value={itUnit} onChange={(e) => setItUnit(e.target.value)} placeholder="EMBER / KG / DUS / BALL" />
+                </div>
+              </div>
+              <label style={S.label}>Nama Barang <span style={S.req}>*</span></label>
+              <input type="text" style={S.input} value={itName} onChange={(e) => setItName(e.target.value)} placeholder="Nama barang" />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="submit" style={S.btnSmall}>{itEditId ? 'Simpan Perubahan' : 'Tambah Barang'}</button>
+                {itEditId ? <button type="button" style={S.btnSec} onClick={() => { setItEditId(null); setItCode(''); setItName(''); setItUnit(group.key === 'pasta' ? 'EMBER' : 'KG'); }}>Batal</button> : null}
+              </div>
+            </form>
+            <div style={{ marginTop: 12 }}>
+              {items.map((it) => (
+                <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '6px 0', borderBottom: '1px solid #f3f4f6', fontSize: 14 }}>
+                  <span>{it.code ? `${it.code} — ` : ''}{it.name} ({it.unit})</span>
+                  <span style={{ display: 'flex', gap: 6 }}>
+                    <button type="button" style={S.btnSec} onClick={() => { setItEditId(it.id); setItCode(it.code || ''); setItName(it.name); setItUnit(it.unit); }}>Edit</button>
+                    <button type="button" style={S.btnDanger} onClick={() => deleteItem(it.id)}>Hapus</button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     );
   };
@@ -2203,69 +2274,25 @@ export default function Page() {
           {tab === 'stok' && (
             <div>
               <h1 style={S.h1}>Stok Bahan Baku</h1>
-              <p style={S.lead}>Kartu stok bahan, laporan stok harian pasta &amp; pigmen, dan stok spunbond Cikupa.</p>
+              <p style={S.lead}>Dua opsi saja — Bahan Baku Mesin Tas dan Bahan Baku Mesin Injection. Di dalam tiap opsi ada kelompok Pasta, Pigmen, dan bahan baku utama mesinnya.</p>
               <div style={S.segWrap}>
-                {STOCK_SUBS.map((s) => (
-                  <button key={s.id} type="button" style={S.segBtn(stokSub === s.id)} onClick={() => { setStokSub(s.id); setStokSearch(''); }}>{s.label}</button>
+                {STOCK_SUBS.map((sub) => (
+                  <button key={sub.id} type="button" style={S.segBtn(stokSub === sub.id)} onClick={() => { setStokSub(sub.id); setStokSearch(''); setManageItemsCat(''); }}>{sub.label}</button>
                 ))}
               </div>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+                <label style={{ ...S.label, marginBottom: 0 }} htmlFor="sdate">Tanggal</label>
+                <input id="sdate" type="date" style={{ ...S.input, width: 180, marginBottom: 0 }} value={sDate || today} onChange={(e) => setSDate(e.target.value)} />
+                <input type="text" value={stokSearch} onChange={(e) => setStokSearch(e.target.value)} placeholder="Cari nama barang/material..." aria-label="Cari nama barang atau material" style={{ ...S.input, width: 260, marginBottom: 0 }} />
+                <button type="button" style={S.btnSec} onClick={() => downloadStokXlsx()}>Export Excel (.xlsx)</button>
+              </div>
 
-              {isDailyCat && (
-                <div style={S.panel}>
-                  <h3 style={S.h3}>{CATEGORIES[stokSub].title} — {fmtDateLong(sDate || today)}</h3>
-                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
-                    <label style={{ ...S.label, marginBottom: 0 }} htmlFor="sdate">Tanggal</label>
-                    <input id="sdate" type="date" style={{ ...S.input, width: 180, marginBottom: 0 }} value={sDate || today} onChange={(e) => setSDate(e.target.value)} />
-                    <button type="button" style={S.btnSec} onClick={() => downloadDailyTxt(sDate || today, stokSub)}>Unduh .txt</button>
-                    <button type="button" style={S.btnSec} onClick={() => downloadDailyCsv(sDate || today, stokSub)}>Unduh CSV</button>
-                    <button type="button" style={S.btnSec} onClick={() => downloadStokXlsx()}>Export Excel (.xlsx)</button>
-                  </div>
-                  <input type="text" value={stokSearch} onChange={(e) => setStokSearch(e.target.value)} placeholder="Cari nama barang..." aria-label="Cari nama barang" style={{ ...S.input, maxWidth: 340, marginBottom: 12 }} />
-                  {renderDailyTable(sDate || today, stokSub, stokSearch)}
-                  <div style={{ marginTop: 16 }}>
-                    <button type="button" style={S.btnSec} onClick={() => setManageItems(!manageItems)}>{manageItems ? 'Tutup Kelola Barang' : 'Kelola Barang (tambah / ubah / hapus)'}</button>
-                  </div>
-                  {manageItems && (
-                    <div style={{ marginTop: 14, borderTop: '1px solid #e5e7eb', paddingTop: 14 }}>
-                      <form onSubmit={submitItem}>
-                        <div style={S.grid2}>
-                          <div>
-                            <label style={S.label}>Kode (boleh kosong)</label>
-                            <input type="text" style={S.input} value={itCode} onChange={(e) => setItCode(e.target.value)} placeholder="Contoh: 40001" />
-                          </div>
-                          <div>
-                            <label style={S.label}>Satuan</label>
-                            <input type="text" style={S.input} value={itUnit} onChange={(e) => setItUnit(e.target.value)} placeholder="EMBER / KG / DUS / BALL" />
-                          </div>
-                        </div>
-                        <label style={S.label}>Nama Barang <span style={S.req}>*</span></label>
-                        <input type="text" style={S.input} value={itName} onChange={(e) => setItName(e.target.value)} placeholder="Nama barang" />
-                        <div style={{ display: 'flex', gap: 8 }}>
-                          <button type="submit" style={S.btnSmall}>{itEditId ? 'Simpan Perubahan' : 'Tambah Barang'}</button>
-                          {itEditId ? <button type="button" style={S.btnSec} onClick={() => { setItEditId(null); setItCode(''); setItName(''); setItUnit('DUS'); }}>Batal</button> : null}
-                        </div>
-                      </form>
-                      <div style={{ marginTop: 12 }}>
-                        {dailyItems.filter((it) => it.category === stokSub).map((it) => (
-                          <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '6px 0', borderBottom: '1px solid #f3f4f6', fontSize: 14 }}>
-                            <span>{it.code ? `${it.code} — ` : ''}{it.name} ({it.unit})</span>
-                            <span style={{ display: 'flex', gap: 6 }}>
-                              <button type="button" style={S.btnSec} onClick={() => { setItEditId(it.id); setItCode(it.code || ''); setItName(it.name); setItUnit(it.unit); }}>Edit</button>
-                              <button type="button" style={S.btnDanger} onClick={() => deleteItem(it.id)}>Hapus</button>
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
+              {STOK_GROUPS.map((g) => renderStokDailyGroup(g))}
 
               {(stokSub === 'tas' || stokSub === 'injeksi') && (
                 <div>
                   <div style={S.panel}>
-                    <h3 style={S.h3}>Kartu Stok — {stokSub === 'tas' ? 'Bahan Baku Mesin Tas' : 'Bahan Baku Mesin Injection'}</h3>
-                    <input type="text" value={stokSearch} onChange={(e) => setStokSearch(e.target.value)} placeholder="Cari nama material..." aria-label="Cari nama material" style={{ ...S.input, maxWidth: 340, marginBottom: 12 }} />
+                    <h3 style={S.h3}>Bahan Baku — {stokSub === 'tas' ? 'Mesin Tas' : 'Mesin Injection'} (Kartu Stok)</h3>
                     <label style={S.label}>Pilih Material</label>
                     <div style={S.segWrap}>
                       {cardMaterialsShown.map((m) => (
@@ -2274,7 +2301,7 @@ export default function Page() {
                       {!cardMaterials.length ? <span style={S.empty}>Belum ada material untuk lini ini.</span> : (!cardMaterialsShown.length ? <span style={S.empty}>Tidak ada hasil untuk "{stokSearch.trim()}"</span> : null)}
                     </div>
                     <div style={{ marginBottom: 14 }}>
-                      <button type="button" style={S.btnSec} onClick={() => setManageMat(!manageMat)}>{manageMat ? 'Tutup Kelola Material' : 'Kelola Material (tambah / ubah / hapus)'}</button>
+                      <button type="button" style={S.btnSec} onClick={() => { if (!manageMat) setMatLine(stokSub); setManageMat(!manageMat); }}>{manageMat ? 'Tutup Kelola Material' : 'Kelola Material (tambah / ubah / hapus)'}</button>
                     </div>
                     {manageMat && (
                       <div style={{ marginTop: 14, borderTop: '1px solid #e5e7eb', paddingTop: 14 }}>
@@ -2310,7 +2337,7 @@ export default function Page() {
                           </div>
                         </form>
                         <div style={{ marginTop: 12 }}>
-                          {materials.map((m) => (
+                          {materials.filter((m) => m.line === stokSub).map((m) => (
                             <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '6px 0', borderBottom: '1px solid #f3f4f6', fontSize: 14 }}>
                               <span>{m.name} — {m.supplier} — {m.spec} ({m.unit}) · {m.line === 'tas' ? 'Mesin Tas' : 'Mesin Injection'}</span>
                               <span style={{ display: 'flex', gap: 6 }}>
@@ -2401,11 +2428,6 @@ export default function Page() {
                   </div>
                   <div style={S.panel}>
                     <h3 style={S.h3}>Laporan Harian — {stokSub === 'tas' ? 'Bahan Baku Mesin Tas' : 'Bahan Baku Mesin Injection'} — {fmtDateLong(sDate || today)}</h3>
-                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
-                      <label style={{ ...S.label, marginBottom: 0 }} htmlFor="sdate-mat">Tanggal</label>
-                      <input id="sdate-mat" type="date" style={{ ...S.input, width: 180, marginBottom: 0 }} value={sDate || today} onChange={(e) => setSDate(e.target.value)} />
-                      <button type="button" style={S.btnSec} onClick={() => downloadStokXlsx()}>Export Excel (.xlsx)</button>
-                    </div>
                     {renderMatDailyTable(sDate || today, stokSub)}
                   </div>
 
