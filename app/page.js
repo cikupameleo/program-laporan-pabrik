@@ -150,8 +150,8 @@ const CATEGORIES = {
 const LINE_FG = { sablon: 'fg-sablon', tas: 'fg-tas', injeksi: 'fg-injeksi' };
 const FG_LINE = { 'fg-sablon': 'sablon', 'fg-tas': 'tas', 'fg-injeksi': 'injeksi' };
 const LINE_LABEL = { sablon: 'Mesin Sablon', tas: 'Mesin Tas', injeksi: 'Mesin Injection' };
-// Stok Bahan Baku: dua opsi saja (Mesin Tas & Mesin Injection). Di dalam tiap opsi ada kelompok Pasta,
-// Pigmen, dan Bahan Baku utama mesin itu.
+// Stok Bahan Baku: dua opsi saja (Mesin Tas & Mesin Injection). Jenis material Tas:
+// Spunbond/Tali (kartu stok) dan Pasta/Pigmen (laporan harian BEGIN/QTY IN/QTY OUT/SOH).
 const STOCK_SUBS = [
   { id: 'tas', label: 'Bahan Baku Mesin Tas' },
   { id: 'injeksi', label: 'Bahan Baku Mesin Injection' },
@@ -162,29 +162,33 @@ const STOK_GROUPS = [
 ];
 const stokCat = (group, line) => `${group}-${line}`;
 const PROD_UNITS = ['PCS', 'ROLL', 'DUS', 'BALL'];
-// Kartu stok bahan baku: dua pilihan menu per mesin — Tas: Spunbond/Tali,
-// Injection: Pigmen/Biji Plastik.
+// Jenis material bahan baku: Tas empat pilihan sejajar Spunbond/Tali/Pasta/Pigmen
+// (Pasta & Pigmen tetap laporan harian BEGIN/QTY IN/QTY OUT/SOH), Injection Pigmen/Biji Plastik.
 const TAS_JENIS = [
   { id: 'spunbond', label: 'Spunbond' },
   { id: 'tali', label: 'Tali' },
+  { id: 'pasta', label: 'Pasta' },
+  { id: 'pigmen', label: 'Pigmen' },
 ];
 const INJ_JENIS = [
   { id: 'pigmen', label: 'Pigmen' },
   { id: 'biji-plastik', label: 'Biji Plastik' },
 ];
 const LINE_JENIS = { tas: TAS_JENIS, injeksi: INJ_JENIS };
+// Jenis kartu stok PB/KB (material): Pasta/Pigmen Tas bukan kartu stok, melainkan laporan harian.
+const CARD_JENIS = { tas: TAS_JENIS.slice(0, 2), injeksi: INJ_JENIS };
 // Jenis material: penanda `jenis` tersimpan bila ada; material lama dipilah
 // otomatis (Tas: TALI... -> tali, selebihnya spunbond; Injection lama -> biji plastik).
 function materialJenis(m) {
   if (!m) return '';
-  const valid = (LINE_JENIS[m.line] || []).map((j) => j.id);
+  const valid = (CARD_JENIS[m.line] || []).map((j) => j.id);
   if (valid.includes(m.jenis)) return m.jenis;
   if (m.line === 'tas') return normName(m.name).startsWith('TALI') ? 'tali' : 'spunbond';
   if (m.line === 'injeksi') return 'biji-plastik';
   return '';
 }
-const jenisLabel = (j) => ({ spunbond: 'Spunbond', tali: 'Tali', pigmen: 'Pigmen', 'biji-plastik': 'Biji Plastik' }[j] || '');
-const defaultUnit = (line, jenis) => (line === 'tas' ? 'ROLL' : jenis === 'pigmen' ? 'GRAM' : 'ZAK');
+const jenisLabel = (j) => ({ spunbond: 'Spunbond', tali: 'Tali', pasta: 'Pasta', pigmen: 'Pigmen', 'biji-plastik': 'Biji Plastik' }[j] || '');
+const defaultUnit = (line, jenis) => (line === 'tas' ? (jenis === 'pasta' ? 'EMBER' : jenis === 'pigmen' ? 'KG' : 'ROLL') : jenis === 'pigmen' ? 'GRAM' : 'ZAK');
 
 function emptyDocState() {
   return { materials: [], dailyItems: [], cikupa: [], stockEntries: [], dailyStock: {}, productionEntries: [], injectionEntries: [], injectionPcsEntries: [], packingEntries: [], dailyNotes: {} };
@@ -433,7 +437,7 @@ export default function Page() {
   const [cardMatId, setCardMatId] = useState('');
   const [manageMat, setManageMat] = useState(false);
   const [manageItemsCat, setManageItemsCat] = useState(''); // kategori pasta/pigmen yang sedang dikelola
-  const [tasJenis, setTasJenis] = useState('spunbond'); // pilihan kartu stok Tas: Spunbond / Tali
+  const [tasJenis, setTasJenis] = useState('spunbond'); // jenis material Tas: Spunbond / Tali / Pasta / Pigmen
   const [injJenis, setInjJenis] = useState('biji-plastik'); // pilihan kartu stok Injection: Pigmen / Biji Plastik
   // Toggle "Kelola Mutasi (edit/hapus)" riwayat mutasi kartu material (per lini, default tertutup)
   const [manageMut, setManageMut] = useState({ tas: false, injeksi: false });
@@ -459,6 +463,8 @@ export default function Page() {
   const [itCode, setItCode] = useState('');
   const [itName, setItName] = useState('');
   const [itUnit, setItUnit] = useState('DUS');
+  const [itNote, setItNote] = useState('');
+  const [stokItemId, setStokItemId] = useState(''); // material pasta/pigmen Tas terpilih (dropdown gulir)
   const [itEditId, setItEditId] = useState(null);
 
   // Produksi (per lini)
@@ -739,7 +745,7 @@ export default function Page() {
       const inn = parseNumOr0(row.in) + auto;
       const out = parseNumOr0(row.out);
       const soh = (begin === '' ? 0 : parseNumOr0(begin)) + inn - out;
-      return { no: i + 1, code: it.code || '', name: it.name, unit: it.unit, begin, in: inn, auto, out, soh };
+      return { no: i + 1, code: it.code || '', name: it.name, unit: it.unit, note: it.note || '', begin, in: inn, auto, out, soh };
     });
     const totIn = rows.reduce((a, r) => a + r.in, 0);
     const totOut = rows.reduce((a, r) => a + r.out, 0);
@@ -779,8 +785,8 @@ export default function Page() {
   }
   function dailyAoa(date, cat) {
     const d = dailyReportData(date, cat);
-    const aoa = [[d.title], [fmtDateLong(date)], [], ['NO', 'KODE', 'NAMA BARANG', 'SATUAN', 'BEGIN', 'QTY IN', 'QTY OUT', 'SOH']];
-    d.rows.forEach((r) => aoa.push([r.no, r.code, r.name, r.unit, r.begin === '' ? '' : r.begin, r.in, r.out, r.soh]));
+    const aoa = [[d.title], [fmtDateLong(date)], [], ['NO', 'KODE', 'NAMA BARANG', 'SATUAN', 'BEGIN', 'QTY IN', 'QTY OUT', 'SOH', 'KETERANGAN']];
+    d.rows.forEach((r) => aoa.push([r.no, r.code, r.name, r.unit, r.begin === '' ? '' : r.begin, r.in, r.out, r.soh, r.note || '']));
     aoa.push([]); aoa.push(['TOTAL', '', '', '', '', d.totIn, d.totOut, '']);
     return aoa;
   }
@@ -865,7 +871,7 @@ export default function Page() {
 
   /* ---------- Stok Bahan Baku ---------- */
   const activeJenis = stokSub === 'tas' ? tasJenis : injJenis;
-  const setActiveJenis = (j) => { if (stokSub === 'tas') setTasJenis(j); else setInjJenis(j); setMatJenis(j); };
+  const setActiveJenis = (j) => { if (stokSub === 'tas') setTasJenis(j); else setInjJenis(j); if ((CARD_JENIS[stokSub] || []).some((x) => x.id === j)) setMatJenis(j); };
   const resetMatForm = (line = stokSub, jenis = activeJenis) => { setMatEditId(null); setMatName(''); setMatCode(''); setMatWarna(''); setMatSupplier(''); setMatSpec(''); setMatUnit(defaultUnit(line, jenis)); setMatJenis(jenis); };
   const cardMaterials = materials.filter((m) => m.line === stokSub && materialJenis(m) === activeJenis);
   const stokQ = stokSearch.trim().toLowerCase();
@@ -917,7 +923,7 @@ export default function Page() {
     e.preventDefault();
     const name = matName.trim().toUpperCase();
     if (!name) return showToast('Nama material wajib diisi.');
-    const valid = (LINE_JENIS[matLine] || []).map((j) => j.id);
+    const valid = (CARD_JENIS[matLine] || []).map((j) => j.id);
     const jenis = valid.includes(matJenis) ? matJenis : valid[0];
     const rec = { id: matEditId || uid(), line: matLine, jenis, name, supplier: matSupplier.trim(), spec: matSpec.trim(), unit: matUnit.trim().toUpperCase() || defaultUnit(matLine, jenis) };
     if (matLine === 'injeksi') { rec.code = matCode.trim(); rec.warna = matWarna.trim(); }
@@ -939,11 +945,11 @@ export default function Page() {
     const name = itName.trim().toUpperCase();
     if (!name) return showToast('Nama barang wajib diisi.');
     if (!CATEGORIES[cat] || cat.startsWith('fg')) return;
-    const rec = { id: itEditId || uid(), category: cat, code: itCode.trim(), name, unit: itUnit.trim().toUpperCase() || 'DUS' };
+    const rec = { id: itEditId || uid(), category: cat, code: itCode.trim(), name, unit: itUnit.trim().toUpperCase() || 'DUS', note: itNote.trim() };
     const next = { ...doc, dailyItems: itEditId ? dailyItems.map((x) => (x.id === itEditId ? rec : x)) : [...dailyItems, rec] };
     saveDoc(next);
-    setItCode(''); setItName(''); setItUnit('DUS'); setItEditId(null);
-    showToast('Barang tersimpan.');
+    setItCode(''); setItName(''); setItUnit(cat === 'pasta-tas' ? 'EMBER' : 'KG'); setItNote(''); setItEditId(null); setStokItemId(rec.id);
+    showToast('Material tersimpan.');
   }
   function submitHasilItem(e) {
     e.preventDefault();
@@ -969,12 +975,14 @@ export default function Page() {
     Object.keys(next.dailyStock).forEach((k) => { if (next.dailyStock[k][id] !== undefined) { const d = { ...next.dailyStock[k] }; delete d[id]; next.dailyStock[k] = d; } });
     saveDoc(next);
   }
-  const renderDailyTable = (date, cat, query = '') => {
+  const renderDailyTable = (date, cat, query = '', onlyItemId = '') => {
     const d = dailyReportData(date, cat);
     const q = String(query || '').trim().toLowerCase();
-    const rows = q
-      ? d.rows.filter((r) => r.name.toLowerCase().includes(q) || String(r.code || '').toLowerCase().includes(q))
-      : d.rows;
+    const rows = onlyItemId
+      ? d.rows.filter((r) => dailyItems.find((it) => it.category === cat && it.name === r.name)?.id === onlyItemId)
+      : q
+        ? d.rows.filter((r) => r.name.toLowerCase().includes(q) || String(r.code || '').toLowerCase().includes(q))
+        : d.rows;
     const totIn = rows.reduce((a, r) => a + r.in, 0);
     const totOut = rows.reduce((a, r) => a + r.out, 0);
     return (
@@ -1056,53 +1064,106 @@ export default function Page() {
     );
   };
 
-  // Panel satu kelompok Pasta/Pigmen di dalam opsi Bahan Baku Mesin Tas/Injection:
-  // laporan harian BEGIN/QTY IN/QTY OUT/SOH + Kelola Barang kelompok itu.
+  // Pasta/Pigmen Mesin Tas: pilihan jenis sejajar Spunbond/Tali di panel kartu stok.
+  // Material dipilih dropdown gulir; laporan hariannya tetap BEGIN/QTY IN/QTY OUT/SOH
+  // yang bisa diisi, plus Kelola Material sederhana (tambah/ubah/hapus) satu pintu.
   const renderStokDailyGroup = (group) => {
-    const cat = stokCat(group.key, stokSub);
+    const cat = stokCat(group.key, 'tas');
     const date = sDate || today;
     const items = dailyItems.filter((it) => it.category === cat);
+    const q = stokSearch.trim().toLowerCase();
+    const shown = q ? items.filter((it) => [it.name, it.code, it.note].some((f) => String(f || '').toLowerCase().includes(q))) : items;
+    const sel = items.find((it) => it.id === stokItemId) || items[0] || null;
     const open = manageItemsCat === cat;
+    const resetIt = () => { setItEditId(null); setItCode(''); setItName(''); setItNote(''); setItUnit(group.key === 'pasta' ? 'EMBER' : 'KG'); };
     return (
-      <div style={S.panel} key={cat}>
-        <h3 style={S.h3}>{group.label} — {stokSub === 'tas' ? 'Mesin Tas' : 'Mesin Injection'}</h3>
-        {!items.length ? <div style={S.empty}>Belum ada barang {group.label.toLowerCase()} untuk {stokSub === 'tas' ? 'Mesin Tas' : 'Mesin Injection'} — tambah lewat Kelola Barang di bawah.</div> : renderDailyTable(date, cat, stokSearch)}
-        <div style={{ marginTop: 16 }}>
-          <button type="button" style={S.btnSec} onClick={() => { setManageItemsCat(open ? '' : cat); setItEditId(null); setItCode(''); setItName(''); setItUnit(group.key === 'pasta' ? 'EMBER' : 'KG'); }}>{open ? 'Tutup Kelola Barang' : `Kelola Barang ${group.label} (tambah / ubah / hapus)`}</button>
+      <div key={cat}>
+        <label style={S.label} htmlFor="stok-item-select">Pilih Material — {group.label}</label>
+        {items.length ? (
+          <div>
+            <select
+              id="stok-item-select"
+              style={{ ...S.select, maxWidth: 560 }}
+              value={sel && shown.some((it) => it.id === sel.id) ? sel.id : ''}
+              onChange={(e) => setStokItemId(e.target.value)}
+              aria-label={`Pilih material ${group.label}`}
+            >
+              <option value="" disabled>— Gulir untuk memilih material —</option>
+              {shown.map((it) => (
+                <option key={it.id} value={it.id}>{it.code ? `${it.code} — ` : ''}{it.name} ({it.unit})</option>
+              ))}
+            </select>
+            {!shown.length ? <p style={S.hint}>Tidak ada hasil untuk "{stokSearch.trim()}" — kosongkan pencarian untuk melihat semua material.</p> : null}
+          </div>
+        ) : (
+          <div style={S.empty}>Belum ada material {group.label.toLowerCase()} — tambah lewat Kelola Material di bawah.</div>
+        )}
+        <div style={{ marginBottom: 14 }}>
+          <button type="button" style={S.btnSec} onClick={() => { setManageItemsCat(open ? '' : cat); resetIt(); }}>{open ? 'Tutup Kelola Material' : `Kelola Material ${group.label} (tambah / ubah / hapus)`}</button>
+          <p style={S.hint}>Satu pintu untuk menambah, mengubah, dan menghapus material {group.label.toLowerCase()}.</p>
         </div>
         {open && (
-          <div style={{ marginTop: 14, borderTop: '1px solid #e5e7eb', paddingTop: 14 }}>
+          <div style={{ marginTop: 14, marginBottom: 14, border: '1px solid #e5e7eb', borderRadius: 10, padding: 14, background: '#f9fafb' }}>
+            <div style={S.segWrap}>
+              {STOK_GROUPS.map((g) => (
+                <button key={g.key} type="button" style={S.segBtn(group.key === g.key)} onClick={() => { setTasJenis(g.key); setManageItemsCat(stokCat(g.key, 'tas')); resetIt(); setItUnit(g.key === 'pasta' ? 'EMBER' : 'KG'); }}>{g.label}</button>
+              ))}
+            </div>
+            <p style={S.hint}>Mengelola material {group.label} — daftar di bawah hanya material {group.label}.</p>
             <form onSubmit={(e) => submitItem(cat, e)}>
               <div style={S.grid2}>
                 <div>
-                  <label style={S.label}>Kode (boleh kosong)</label>
-                  <input type="text" style={S.input} value={itCode} onChange={(e) => setItCode(e.target.value)} placeholder="Contoh: 40001" />
+                  <label style={S.label}>Nama Material <span style={S.req}>*</span></label>
+                  <input type="text" style={S.input} value={itName} onChange={(e) => setItName(e.target.value)} placeholder={`Nama material ${group.label.toLowerCase()}`} />
+                </div>
+                <div>
+                  <label style={S.label}>Jenis</label>
+                  <select style={S.select} value={group.key} onChange={(e) => { setTasJenis(e.target.value); setManageItemsCat(stokCat(e.target.value, 'tas')); resetIt(); setItUnit(e.target.value === 'pasta' ? 'EMBER' : 'KG'); }}>
+                    {STOK_GROUPS.map((g) => <option key={g.key} value={g.key}>{g.label}</option>)}
+                  </select>
                 </div>
                 <div>
                   <label style={S.label}>Satuan</label>
-                  <input type="text" style={S.input} value={itUnit} onChange={(e) => setItUnit(e.target.value)} placeholder="EMBER / KG / DUS / BALL" />
+                  <input type="text" style={S.input} value={itUnit} onChange={(e) => setItUnit(e.target.value)} placeholder={group.key === 'pasta' ? 'EMBER' : 'KG'} />
+                </div>
+                <div>
+                  <label style={S.label}>Kode (boleh kosong)</label>
+                  <input type="text" style={S.input} value={itCode} onChange={(e) => setItCode(e.target.value)} placeholder="Kode material" />
                 </div>
               </div>
-              <label style={S.label}>Nama Barang <span style={S.req}>*</span></label>
-              <input type="text" style={S.input} value={itName} onChange={(e) => setItName(e.target.value)} placeholder="Nama barang" />
+              <label style={S.label}>Keterangan</label>
+              <input type="text" style={S.input} value={itNote} onChange={(e) => setItNote(e.target.value)} placeholder="Keterangan material (boleh kosong)" />
               <div style={{ display: 'flex', gap: 8 }}>
-                <button type="submit" style={S.btnSmall}>{itEditId ? 'Simpan Perubahan' : 'Tambah Barang'}</button>
-                {itEditId ? <button type="button" style={S.btnSec} onClick={() => { setItEditId(null); setItCode(''); setItName(''); setItUnit(group.key === 'pasta' ? 'EMBER' : 'KG'); }}>Batal</button> : null}
+                <button type="submit" style={S.btnSmall}>{itEditId ? 'Simpan Perubahan' : 'Tambah Material'}</button>
+                {itEditId ? <button type="button" style={S.btnSec} onClick={resetIt}>Batal</button> : null}
               </div>
             </form>
             <div style={{ marginTop: 12 }}>
               {items.map((it) => (
                 <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '6px 0', borderBottom: '1px solid #f3f4f6', fontSize: 14 }}>
-                  <span>{it.code ? `${it.code} — ` : ''}{it.name} ({it.unit})</span>
+                  <span>{it.code ? `${it.code} — ` : ''}{it.name} · {group.label} ({it.unit}){it.note ? ` — ${it.note}` : ''}</span>
                   <span style={{ display: 'flex', gap: 6 }}>
-                    <button type="button" style={S.btnSec} onClick={() => { setItEditId(it.id); setItCode(it.code || ''); setItName(it.name); setItUnit(it.unit); }}>Edit</button>
+                    <button type="button" style={S.btnSec} onClick={() => { setItEditId(it.id); setItCode(it.code || ''); setItName(it.name); setItUnit(it.unit); setItNote(it.note || ''); }}>Edit</button>
                     <button type="button" style={S.btnDanger} onClick={() => deleteItem(it.id)}>Hapus</button>
                   </span>
                 </div>
               ))}
+              {!items.length ? <div style={S.empty}>Belum ada material {group.label}.</div> : null}
             </div>
           </div>
         )}
+        {sel ? (
+          <div>
+            <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 10, padding: '12px 14px', marginBottom: 14, fontSize: 14, lineHeight: 1.6 }}>
+              <div><strong>NAMA MATERIAL:</strong> {sel.name}</div>
+              <div><strong>JENIS:</strong> {group.label}</div>
+              <div><strong>SATUAN:</strong> {sel.unit}</div>
+              {sel.note ? <div><strong>KETERANGAN:</strong> {sel.note}</div> : null}
+            </div>
+            <h4 style={S.secttl}>Laporan Harian — {group.label} Mesin Tas — {fmtDateLong(date)}</h4>
+            {renderDailyTable(date, cat, '', sel.id)}
+          </div>
+        ) : null}
       </div>
     );
   };
@@ -2116,7 +2177,7 @@ export default function Page() {
           {tab === 'stok' && (
             <div>
               <h1 style={S.h1}>Stok Bahan Baku</h1>
-              <p style={S.lead}>Dua opsi saja — Bahan Baku Mesin Tas (Spunbond / Tali) dan Bahan Baku Mesin Injection (Pigmen / Biji Plastik).</p>
+              <p style={S.lead}>Dua opsi saja — Bahan Baku Mesin Tas (Spunbond / Tali / Pasta / Pigmen) dan Bahan Baku Mesin Injection (Pigmen / Biji Plastik).</p>
               <div style={S.segWrap}>
                 {STOCK_SUBS.map((sub) => (
                   <button key={sub.id} type="button" style={S.segBtn(stokSub === sub.id)} onClick={() => { setStokSub(sub.id); setStokSearch(''); setManageItemsCat(''); }}>{sub.label}</button>
@@ -2127,8 +2188,6 @@ export default function Page() {
                 <input id="sdate" type="date" style={{ ...S.input, width: 180, marginBottom: 0 }} value={sDate || today} onChange={(e) => setSDate(e.target.value)} />
                 <input type="text" value={stokSearch} onChange={(e) => setStokSearch(e.target.value)} placeholder="Cari nama barang/material..." aria-label="Cari nama barang atau material" style={{ ...S.input, width: 260, marginBottom: 0 }} />
               </div>
-
-              {stokSub === 'tas' ? STOK_GROUPS.map((g) => renderStokDailyGroup(g)) : null}
 
               {(stokSub === 'tas' || stokSub === 'injeksi') && (
                 <div>
@@ -2142,6 +2201,8 @@ export default function Page() {
                         ))}
                       </div>
                     </div>
+                    {stokSub === 'tas' && (tasJenis === 'pasta' || tasJenis === 'pigmen') ? renderStokDailyGroup(STOK_GROUPS.find((g) => g.key === tasJenis)) : (
+                    <>
                     <label style={S.label} htmlFor="card-material-select">Pilih Material — {jenisLabel(activeJenis)}</label>
                     {cardMaterials.length ? (
                       <div>
@@ -2170,7 +2231,7 @@ export default function Page() {
                       <div style={{ marginTop: 14, marginBottom: 14, border: '1px solid #e5e7eb', borderRadius: 10, padding: 14, background: '#f9fafb' }}>
                         <div>
                           <div style={S.segWrap}>
-                            {LINE_JENIS[stokSub].map((j) => (
+                            {CARD_JENIS[stokSub].map((j) => (
                               <button key={j.id} type="button" style={S.segBtn(activeJenis === j.id)} onClick={() => { setActiveJenis(j.id); resetMatForm(stokSub, j.id); }}>{j.label}</button>
                             ))}
                           </div>
@@ -2185,7 +2246,7 @@ export default function Page() {
                             <div>
                               <label style={S.label}>Jenis</label>
                               <select style={S.select} value={matJenis} onChange={(e) => { setActiveJenis(e.target.value); if (!matEditId) setMatUnit(defaultUnit(stokSub, e.target.value)); }}>
-                                {LINE_JENIS[stokSub].map((j) => <option key={j.id} value={j.id}>{j.label}</option>)}
+                                {CARD_JENIS[stokSub].map((j) => <option key={j.id} value={j.id}>{j.label}</option>)}
                               </select>
                             </div>
                           </div>
@@ -2312,11 +2373,15 @@ export default function Page() {
                         )}
                       </div>
                     )}
+                    </>
+                    )}
                   </div>
+                  {!(stokSub === 'tas' && (tasJenis === 'pasta' || tasJenis === 'pigmen')) ? (
                   <div style={S.panel}>
                     <h3 style={S.h3}>Laporan Harian — {stokSub === 'tas' ? 'Bahan Baku Mesin Tas' : 'Bahan Baku Mesin Injection'} · {jenisLabel(activeJenis)} — {fmtDateLong(sDate || today)}</h3>
                     {renderMatDailyTable(sDate || today, stokSub)}
                   </div>
+                  ) : null}
 
                 </div>
               )}
