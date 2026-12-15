@@ -158,7 +158,7 @@ const PROD_UNITS = ['PCS', 'ROLL', 'DUS', 'BALL'];
 const CIKUPA_NOTE = 'STOCK BAHAN MCD PINK, DAN REDDOG BELUM DI KURANGI PEMAKAIAN SHIF INI';
 
 function emptyDocState() {
-  return { materials: [], dailyItems: [], cikupa: [], stockEntries: [], dailyStock: {}, productionEntries: [], injectionEntries: [], dailyNotes: {} };
+  return { materials: [], dailyItems: [], cikupa: [], stockEntries: [], dailyStock: {}, productionEntries: [], injectionEntries: [], injectionPcsEntries: [], packingEntries: [], dailyNotes: {} };
 }
 
 /* ---------- Helper laporan stok harian ---------- */
@@ -215,58 +215,72 @@ function autoInOf(doc, date, cat, item) {
   const itemCode = normCode(item.code);
   const itemName = normName(item.name);
   const fromProd = list.reduce((sum, e) => sum + (((itemCode && e.code === itemCode) || e.name === itemName) ? e.qty : 0), 0);
-  // Finish good injeksi: dus otomatis dari komponen tutup/body/heat transfer.
-  const fromInj = cat === 'fg-injeksi' ? injAutoInOnDate(doc, date, item) : 0;
+  // Finish good injeksi: dus dari entri packing karyawan packing.
+  const fromInj = cat === 'fg-injeksi' ? packingInOnDate(doc, date, item) : 0;
   return fromProd + fromInj;
 }
-/* ---------- Komponen Mesin Injection (tutup/body/heat transfer -> dus otomatis) ----------
-   Operator mencatat tiga komponen dalam PCS per kode barang finish good injeksi.
-   Dus finish good terbentuk otomatis dari komponen tersedikit kumulatif dibagi
-   isi per dus kode itu (dibulatkan ke bawah); sisa tiap komponen menunggu.
-   Isi per dus disimpan di master barang (dailyItems fg-injeksi: isiPerDus);
-   kosong/0 = dus belum terbentuk. */
+/* ---------- Mesin Injection: operator PCS -> karyawan packing DUS ----------
+   Operator mencatat hasil mesin dalam PCS per kode barang finish good injeksi.
+   Karyawan packing mencatat DUS selesai dipacking; pcs-nya terhitung otomatis
+   (dus x isi per dus kode itu). Sisa PCS = total PCS operator - total pcs
+   terpacking. Isi per dus disimpan di master barang (dailyItems fg-injeksi:
+   isiPerDus); kosong/0 = packing belum bisa dihitung.
+   Entri alur sebelumnya (injectionEntries) TIDAK dihapus: tetap tersimpan dan
+   tampil sebagai entri lama, dan jumlah pcs terbesarnya dihitung sebagai PCS
+   masuk supaya hasil yang sudah dicatat tidak hilang dari sisa PCS. */
 function injIsiPerDus(item) {
   const v = parseNumOr0(item && item.isiPerDus);
   return v > 0 ? v : 0;
 }
-function injEntriesOf(doc, item) {
-  if (!item) return [];
+function injItemMatch(e, item) {
+  if (!e || !item) return false;
   const code = normCode(item.code);
-  return (doc.injectionEntries || []).filter((e) => e && (e.itemId === item.id || (!e.itemId && code && normCode(e.code) === code)));
+  return e.itemId === item.id || (!e.itemId && code && normCode(e.code) === code);
 }
-function injTotals(doc, item, upToDate) {
-  const t = { tutup: 0, body: 0, heat: 0 };
-  injEntriesOf(doc, item).forEach((e) => {
-    if (upToDate && (e.date || '') > upToDate) return;
-    t.tutup += parseNumOr0(e.tutup);
-    t.body += parseNumOr0(e.body);
-    t.heat += parseNumOr0(e.heat);
-  });
-  return t;
+function injPcsEntriesOf(doc, item) {
+  return (doc.injectionPcsEntries || []).filter((e) => injItemMatch(e, item));
 }
-function injDusOf(totals, isi) {
-  if (!isi || isi <= 0) return 0;
-  return Math.floor(Math.min(totals.tutup, totals.body, totals.heat) / isi);
+function packingEntriesOf(doc, item) {
+  return (doc.packingEntries || []).filter((e) => injItemMatch(e, item));
 }
-// Ringkasan satu kode: total komponen, dus terbentuk, sisa tiap komponen.
+function legacyInjEntriesOf(doc, item) {
+  return (doc.injectionEntries || []).filter((e) => injItemMatch(e, item));
+}
+// PCS masuk dari satu entri alur sebelumnya (detail aslinya tetap tersimpan).
+function legacyInjPcs(e) {
+  const nums = Object.values(e || {}).filter((v) => typeof v === 'number');
+  return nums.length ? Math.max(...nums) : 0;
+}
+function packingPcsOf(e) {
+  const pcs = parseNumOr0(e && e.pcs);
+  if (pcs > 0) return pcs;
+  return parseNumOr0(e && e.dus) * parseNumOr0(e && e.isiPerDus);
+}
+// Ringkasan satu kode: total PCS operator, total terpacking, sisa PCS, stok dus packing.
 function injSummary(doc, item) {
   const isi = injIsiPerDus(item);
-  const totals = injTotals(doc, item);
-  const dus = injDusOf(totals, isi);
+  const pcsMasuk = injPcsEntriesOf(doc, item).reduce((a, e) => a + parseNumOr0(e.qty), 0)
+    + legacyInjEntriesOf(doc, item).reduce((a, e) => a + legacyInjPcs(e), 0);
+  const packList = packingEntriesOf(doc, item);
+  const pcsPacking = packList.reduce((a, e) => a + packingPcsOf(e), 0);
+  const dusPacking = packList.reduce((a, e) => a + parseNumOr0(e.dus), 0);
   return {
-    isi, totals, dus,
-    sisa: { tutup: totals.tutup - dus * isi, body: totals.body - dus * isi, heat: totals.heat - dus * isi },
-    entries: injEntriesOf(doc, item).length,
+    isi, pcsMasuk, pcsPacking, dusPacking,
+    sisaPcs: pcsMasuk - pcsPacking,
+    entries: injPcsEntriesOf(doc, item).length,
+    packingEntries: packList.length,
   };
 }
-// Dus otomatis yang terbentuk PADA satu tanggal (kumulatif s.d. tanggal itu
-// dikurangi kumulatif sebelum tanggal itu) — inilah QTY IN otomatis hari itu.
-function injAutoInOnDate(doc, date, item) {
-  const isi = injIsiPerDus(item);
-  if (!isi || !date) return 0;
-  const before = injDusOf(injTotals(doc, item, shiftDateStr(date, -1)), isi);
-  const upto = injDusOf(injTotals(doc, item, date), isi);
-  return Math.max(0, upto - before);
+// Dus packing yang dicatat PADA satu tanggal = QTY IN otomatis hari itu.
+function packingInOnDate(doc, date, item) {
+  if (!date || !item) return 0;
+  return packingEntriesOf(doc, item)
+    .filter((e) => e.date === date)
+    .reduce((a, e) => a + parseNumOr0(e.dus), 0);
+}
+function petugasLabel(e) {
+  if (Array.isArray(e && e.petugas)) return e.petugas.filter(Boolean).join(' / ');
+  return String((e && (e.petugas || e.operator)) || '');
 }
 
 // Alasan entri produksi tidak masuk QTY IN Hasil Produksi, atau null bila cocok.
@@ -442,16 +456,24 @@ export default function Page() {
   const [hgUnit, setHgUnit] = useState('DUS');
   const [hgIsi, setHgIsi] = useState('');
   const [hgEditId, setHgEditId] = useState(null);
-  // Form komponen Mesin Injection (operator: tutup/body/heat transfer PCS)
-  const [injItemId, setInjItemId] = useState('');
-  const [injTutup, setInjTutup] = useState('');
-  const [injBody, setInjBody] = useState('');
-  const [injHeat, setInjHeat] = useState('');
+  // Form operator Mesin Injection (hasil mesin dalam PCS)
+  const [injCode, setInjCode] = useState('');
+  const [injProduct, setInjProduct] = useState('');
+  const [injQty, setInjQty] = useState('');
   const [injEditId, setInjEditId] = useState(null);
   const [injMsg, setInjMsg] = useState({ kind: '', text: '' });
   const [manageInj, setManageInj] = useState(false);
   const [injSearch, setInjSearch] = useState('');
-  // Form edit entri lama Injection (productionEntries line 'injeksi', sebelum alur komponen)
+  // Form karyawan packing Injection (DUS, nama petugas bisa lebih dari satu)
+  const [packDate, setPackDate] = useState('');
+  const [packItemId, setPackItemId] = useState('');
+  const [packDus, setPackDus] = useState('');
+  const [packNames, setPackNames] = useState(['']);
+  const [packShift, setPackShift] = useState('Pagi');
+  const [packEditId, setPackEditId] = useState(null);
+  const [packMsg, setPackMsg] = useState({ kind: '', text: '' });
+  const [managePack, setManagePack] = useState(false);
+  // Form edit entri lama Injection (productionEntries line 'injeksi', sebelum alur operator-packing)
   const [legacyEdit, setLegacyEdit] = useState(null); // {id,date,machine,operator,code,product,qty,unit,shift}
   const [legacyMsg, setLegacyMsg] = useState({ kind: '', text: '' });
 
@@ -482,6 +504,8 @@ export default function Page() {
           dailyStock: d.dailyStock && typeof d.dailyStock === 'object' ? d.dailyStock : {},
           productionEntries: Array.isArray(d.productionEntries) ? d.productionEntries : [],
           injectionEntries: Array.isArray(d.injectionEntries) ? d.injectionEntries : [],
+          injectionPcsEntries: Array.isArray(d.injectionPcsEntries) ? d.injectionPcsEntries : [],
+          packingEntries: Array.isArray(d.packingEntries) ? d.packingEntries : [],
           dailyNotes: d.dailyNotes && typeof d.dailyNotes === 'object' ? d.dailyNotes : {},
         });
         loadedRef.current = true;
@@ -497,6 +521,7 @@ export default function Page() {
       const t = todayWIB();
       if (!sDate) setSDate(t);
       if (!hDate) setHDate(t);
+      if (!packDate) setPackDate(t);
       setProdDate((prev) => ({ sablon: prev.sablon || t, tas: prev.tas || t, injeksi: prev.injeksi || t }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -574,6 +599,8 @@ export default function Page() {
       dailyStock: diffCells(prev.dailyStock, next.dailyStock),
       productionEntries: diffList(prev.productionEntries, next.productionEntries),
       injectionEntries: diffList(prev.injectionEntries, next.injectionEntries),
+      injectionPcsEntries: diffList(prev.injectionPcsEntries, next.injectionPcsEntries),
+      packingEntries: diffList(prev.packingEntries, next.packingEntries),
       dailyNotes: diffNotes(prev.dailyNotes, next.dailyNotes),
     };
     setDoc(next);
@@ -600,6 +627,8 @@ export default function Page() {
           dailyStock: data.doc.dailyStock && typeof data.doc.dailyStock === 'object' ? data.doc.dailyStock : next.dailyStock,
           productionEntries: Array.isArray(data.doc.productionEntries) ? data.doc.productionEntries : next.productionEntries,
           injectionEntries: Array.isArray(data.doc.injectionEntries) ? data.doc.injectionEntries : next.injectionEntries,
+          injectionPcsEntries: Array.isArray(data.doc.injectionPcsEntries) ? data.doc.injectionPcsEntries : next.injectionPcsEntries,
+          packingEntries: Array.isArray(data.doc.packingEntries) ? data.doc.packingEntries : next.packingEntries,
           dailyNotes: data.doc.dailyNotes && typeof data.doc.dailyNotes === 'object' ? data.doc.dailyNotes : next.dailyNotes,
         });
       }
@@ -629,6 +658,8 @@ export default function Page() {
             dailyStock: d.dailyStock && typeof d.dailyStock === 'object' ? d.dailyStock : {},
             productionEntries: Array.isArray(d.productionEntries) ? d.productionEntries : [],
             injectionEntries: Array.isArray(d.injectionEntries) ? d.injectionEntries : [],
+          injectionPcsEntries: Array.isArray(d.injectionPcsEntries) ? d.injectionPcsEntries : [],
+          packingEntries: Array.isArray(d.packingEntries) ? d.packingEntries : [],
             dailyNotes: d.dailyNotes && typeof d.dailyNotes === 'object' ? d.dailyNotes : {},
           });
         })
@@ -642,7 +673,7 @@ export default function Page() {
     };
   }, []);
 
-  const { materials, dailyItems, cikupa, stockEntries, dailyStock, productionEntries, injectionEntries, dailyNotes } = doc;
+  const { materials, dailyItems, cikupa, stockEntries, dailyStock, productionEntries, injectionEntries, injectionPcsEntries, packingEntries, dailyNotes } = doc;
 
   /* ---------- Jam WIB ---------- */
   const wib = wibParts(now);
@@ -794,15 +825,20 @@ export default function Page() {
     return aoa;
   }
   function injEntriesAoa(list) {
-    const aoa = [['HASIL MESIN INJECTION — KOMPONEN (PCS)'], [], ['NO', 'TANGGAL', 'MESIN', 'OPERATOR', 'KODE', 'PRODUK', 'TUTUP (PCS)', 'BODY (PCS)', 'HEAT TRANSFER (PCS)', 'SHIFT']];
-    [...list].sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach((e, i) => aoa.push([i + 1, e.date, e.machine, e.operator, e.code || '', e.product, parseNumOr0(e.tutup), parseNumOr0(e.body), parseNumOr0(e.heat), e.shift]));
+    const aoa = [['HASIL MESIN INJECTION — OPERATOR (PCS)'], [], ['NO', 'TANGGAL', 'MESIN', 'OPERATOR', 'KODE', 'PRODUK', 'HASIL (PCS)', 'SHIFT']];
+    [...list].sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach((e, i) => aoa.push([i + 1, e.date, e.machine, e.operator, e.code || '', e.product, parseNumOr0(e.qty), e.shift]));
+    return aoa;
+  }
+  function packingAoa(list) {
+    const aoa = [['PACKING MESIN INJECTION — KARYAWAN PACKING (DUS)'], [], ['NO', 'TANGGAL', 'KODE', 'PRODUK', 'DUS', 'ISI PER DUS (PCS)', 'PCS TERPACKING', 'PETUGAS PACKING', 'SHIFT']];
+    [...list].sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach((e, i) => aoa.push([i + 1, e.date, e.code || '', e.product, parseNumOr0(e.dus), parseNumOr0(e.isiPerDus) || '', packingPcsOf(e), petugasLabel(e), e.shift]));
     return aoa;
   }
   function injStockAoa() {
-    const aoa = [['STOK KOMPONEN & DUS OTOMATIS — MESIN INJECTION'], [], ['KODE', 'NAMA BARANG', 'ISI PER DUS', 'TOTAL TUTUP', 'TOTAL BODY', 'TOTAL HEAT TRANSFER', 'DUS TERBENTUK', 'SISA TUTUP', 'SISA BODY', 'SISA HEAT TRANSFER']];
+    const aoa = [['STOK INJECTION — SISA PCS & STOK DUS'], [], ['KODE', 'NAMA BARANG', 'ISI PER DUS (PCS)', 'TOTAL PCS OPERATOR', 'PCS TERPACKING', 'SISA PCS BELUM TERPACKING', 'DUS DARI PACKING', 'STOK DUS SIAP KIRIM (SOH)']];
     fgInjItems().forEach((it) => {
       const r = injSummary(doc, it);
-      aoa.push([it.code || '', it.name, r.isi || '', r.totals.tutup, r.totals.body, r.totals.heat, r.dus, r.sisa.tutup, r.sisa.body, r.sisa.heat]);
+      aoa.push([it.code || '', it.name, r.isi || '', r.pcsMasuk, r.pcsPacking, r.sisaPcs, r.dusPacking, sohOf(doc, todayWIB(), 'fg-injeksi', it.id)]);
     });
     return aoa;
   }
@@ -849,14 +885,24 @@ export default function Page() {
       showToast('File Excel (.xlsx) Stok Bahan Baku diunduh.');
     } catch { showToast('Gagal membuat file Excel — coba lagi.'); }
   }
-  // Export menu Mesin Injection: entri komponen tanggal terpilih + stok komponen.
+  // Export menu Mesin Injection: entri operator PCS tanggal terpilih + stok.
   function downloadInjectionXlsx(date) {
     try {
       const wb = XLSX.utils.book_new();
-      sheetFromAoa(wb, 'Injection', injEntriesAoa((injectionEntries || []).filter((e) => e.date === date)), [5, 13, 18, 24, 10, 40, 13, 13, 18, 9]);
-      sheetFromAoa(wb, 'Dus Otomatis', injStockAoa(), [10, 42, 12, 13, 13, 18, 14, 12, 12, 18]);
+      sheetFromAoa(wb, 'Injection', injEntriesAoa((injectionPcsEntries || []).filter((e) => e.date === date)), [5, 13, 18, 24, 10, 40, 13, 9]);
+      sheetFromAoa(wb, 'Stok Injection', injStockAoa(), [10, 42, 16, 18, 16, 24, 16, 22]);
       XLSX.writeFile(wb, `produksi-injection-${date}.xlsx`);
       showToast('File Excel (.xlsx) Mesin Injection diunduh.');
+    } catch { showToast('Gagal membuat file Excel — coba lagi.'); }
+  }
+  // Export menu Packing: entri packing tanggal terpilih + stok Injection.
+  function downloadPackingXlsx(date) {
+    try {
+      const wb = XLSX.utils.book_new();
+      sheetFromAoa(wb, 'Packing', packingAoa((packingEntries || []).filter((e) => e.date === date)), [5, 13, 10, 40, 10, 18, 16, 34, 9]);
+      sheetFromAoa(wb, 'Stok Injection', injStockAoa(), [10, 42, 16, 18, 16, 24, 16, 22]);
+      XLSX.writeFile(wb, `packing-injection-${date}.xlsx`);
+      showToast('File Excel (.xlsx) Packing diunduh.');
     } catch { showToast('Gagal membuat file Excel — coba lagi.'); }
   }
   // Export Semua (Beranda): satu file rangkuman hasil mesin & produksi.
@@ -865,16 +911,20 @@ export default function Page() {
       const date = todayWIB();
       const wb = XLSX.utils.book_new();
       wb.Props = { Title: `Laporan Pabrik Cikupa — ${date}`, Subject: 'Laporan Pabrik PT Meleo Mahkota Abadi', Creator: 'Laporan Pabrik — PT. Meleo Mahkota Abadi', CreatedDate: new Date() };
-      const injToday = (injectionEntries || []).filter((e) => e.date === date);
-      const dusTotal = fgInjItems().reduce((a, it) => a + injSummary(doc, it).dus, 0);
+      const injToday = (injectionPcsEntries || []).filter((e) => e.date === date);
+      const packToday = (packingEntries || []).filter((e) => e.date === date);
+      const dusTotal = fgInjItems().reduce((a, it) => a + injSummary(doc, it).dusPacking, 0);
+      const sisaPcsTotal = fgInjItems().reduce((a, it) => a + injSummary(doc, it).sisaPcs, 0);
       const isiKosong = fgInjItems().filter((it) => !injIsiPerDus(it)).length;
       const sum = [
         ['RINGKASAN LAPORAN PABRIK CIKUPA'], [fmtDateLong(date)], [],
         ['Produksi hari ini (entri)', (productionEntries || []).filter((e) => e.date === date).length],
         ['Mesin Sablon hari ini (entri roll)', (productionEntries || []).filter((e) => e.date === date && e.line === 'sablon').length],
         ['Mesin Tas hari ini (entri dus)', (productionEntries || []).filter((e) => e.date === date && e.line === 'tas').length],
-        ['Mesin Injection hari ini (entri komponen)', injToday.length],
-        ['Dus Injection terbentuk otomatis (total)', dusTotal],
+        ['Mesin Injection hari ini (entri operator PCS)', injToday.length],
+        ['Packing Injection hari ini (entri dus)', packToday.length],
+        ['Dus Injection dari packing (total)', dusTotal],
+        ['Sisa PCS Injection belum terpacking (total)', sisaPcsTotal],
         ['Kode Injection isi per dus belum diisi', isiKosong],
         [],
         ['SOH Finish Good Sablon', fgSohByCat('fg-sablon')],
@@ -886,21 +936,24 @@ export default function Page() {
       sheetFromAoa(wb, 'Stok', stokAoa(date), [34, 22, 24, 28, 12, 14, 12, 40]);
       sheetFromAoa(wb, 'Sablon', prodAoa('sablon', (productionEntries || []).filter((e) => e.line === 'sablon')), [5, 13, 18, 24, 10, 40, 12, 9, 9]);
       sheetFromAoa(wb, 'Tas', prodAoa('tas', (productionEntries || []).filter((e) => e.line === 'tas')), [5, 13, 18, 24, 10, 40, 12, 9, 9]);
-      const injAoa = injEntriesAoa(injectionEntries || []);
+      const injAoa = injEntriesAoa(injectionPcsEntries || []);
       injAoa.push([]); injStockAoa().forEach((r) => injAoa.push(r));
-      sheetFromAoa(wb, 'Injection', injAoa, [5, 13, 18, 24, 10, 42, 14, 14, 18, 9]);
+      sheetFromAoa(wb, 'Injection', injAoa, [5, 13, 18, 24, 10, 42, 14, 9]);
+      sheetFromAoa(wb, 'Packing', packingAoa(packingEntries || []), [5, 13, 10, 40, 10, 18, 16, 34, 9]);
       const hasilAoa = [['HASIL PRODUKSI — FINISH GOOD'], [fmtDateLong(date)], []];
       ['fg-sablon', 'fg-tas', 'fg-injeksi'].forEach((cat) => { dailyAoa(date, cat).forEach((r) => hasilAoa.push(r)); hasilAoa.push([]); });
       sheetFromAoa(wb, 'Hasil Produksi', hasilAoa, [5, 10, 46, 8, 12, 12, 12, 12]);
       const riwayat = [['RIWAYAT PRODUKSI'], [], ['TANGGAL', 'LINI', 'MESIN', 'OPERATOR', 'KODE', 'PRODUK', 'HASIL', 'SATUAN', 'SHIFT']];
       const all = [
         ...(productionEntries || []).map((e) => [e.date, LINE_LABEL[e.line] || e.line, e.machine, e.operator, e.code || '', e.product, e.qty, e.unit, e.shift]),
-        ...(injectionEntries || []).map((e) => [e.date, 'Mesin Injection', e.machine, e.operator, e.code || '', e.product, `Tutup ${parseNumOr0(e.tutup)} / Body ${parseNumOr0(e.body)} / Heat ${parseNumOr0(e.heat)}`, 'PCS', e.shift]),
+        ...(injectionPcsEntries || []).map((e) => [e.date, 'Mesin Injection', e.machine, e.operator, e.code || '', e.product, parseNumOr0(e.qty), 'PCS', e.shift]),
+        ...(packingEntries || []).map((e) => [e.date, 'Packing Injection', '', petugasLabel(e), e.code || '', e.product, parseNumOr0(e.dus), 'DUS', e.shift]),
+        ...(injectionEntries || []).map((e) => [e.date, 'Mesin Injection (alur sebelumnya)', e.machine, e.operator, e.code || '', e.product, legacyInjPcs(e), 'PCS', e.shift]),
       ].sort((a, b) => String(a[0] || '').localeCompare(String(b[0] || '')));
       all.forEach((r) => riwayat.push(r));
       sheetFromAoa(wb, 'Riwayat', riwayat, [13, 18, 18, 24, 10, 42, 34, 9, 9]);
       XLSX.writeFile(wb, `laporan-pabrik-cikupa-semua-${date}.xlsx`);
-      showToast('Export Semua diunduh — 7 sheet: Ringkasan, Stok, Sablon, Tas, Injection, Hasil Produksi, Riwayat.');
+      showToast('Export Semua diunduh — 8 sheet: Ringkasan, Stok, Sablon, Tas, Injection, Packing, Hasil Produksi, Riwayat.');
     } catch { showToast('Gagal membuat file Excel — coba lagi.'); }
   }
 
@@ -1015,8 +1068,8 @@ export default function Page() {
     showToast('Barang tersimpan.');
   }
   function deleteItem(id) {
-    if (!window.confirm('Hapus barang ini dari master laporan? (Data stok hariannya ikut terhapus. Untuk barang Injection, entri komponennya juga ikut terhapus.)')) return;
-    const next = { ...doc, dailyItems: dailyItems.filter((x) => x.id !== id), dailyStock: { ...dailyStock }, injectionEntries: (injectionEntries || []).filter((x) => x.itemId !== id) };
+    if (!window.confirm('Hapus barang ini dari master laporan? (Data stok hariannya ikut terhapus. Entri produksi/packing yang sudah tercatat tetap tersimpan.)')) return;
+    const next = { ...doc, dailyItems: dailyItems.filter((x) => x.id !== id), dailyStock: { ...dailyStock } };
     Object.keys(next.dailyStock).forEach((k) => { if (next.dailyStock[k][id] !== undefined) { const d = { ...next.dailyStock[k] }; delete d[id]; next.dailyStock[k] = d; } });
     saveDoc(next);
   }
@@ -1098,7 +1151,7 @@ export default function Page() {
                           style={{ ...S.inputCell, width: 76, padding: '3px 6px', fontSize: 12 }}
                         />
                       </div>
-                      {r.auto > 0 ? <div style={{ fontSize: 11, color: '#6b7280', marginTop: 2 }}>otomatis +{fmtNum(r.auto)} {cat === 'fg-injeksi' ? 'dari dus komponen Injection / produksi' : 'dari produksi'}</div> : null}
+                      {r.auto > 0 ? <div style={{ fontSize: 11, color: '#6b7280', marginTop: 2 }}>otomatis +{fmtNum(r.auto)} {cat === 'fg-injeksi' ? 'dari packing Injection / produksi' : 'dari produksi'}</div> : null}
                     </td>
                     <td style={S.tdR}>
                       <input
@@ -1392,51 +1445,70 @@ export default function Page() {
     );
   };
 
-  /* ---------- Mesin Injection: komponen tutup/body/heat transfer ---------- */
+  /* ---------- Mesin Injection: operator PCS, karyawan packing DUS ---------- */
+  function onInjCodeChange(value) {
+    setInjCode(value);
+    const fg = fgByCode(dailyItems, 'injeksi', value);
+    if (fg) setInjProduct(fg.name);
+  }
   function submitInjection(e) {
     e.preventDefault();
     const date = prodDate.injeksi || todayWIB();
     const machine = pMachine.injeksi.trim();
     const operator = pOperator.injeksi.trim();
-    const item = fgInjItems().find((it) => it.id === injItemId) || null;
-    const tutup = parseNum(injTutup);
-    const body = parseNum(injBody);
-    const heat = parseNum(injHeat);
+    const item = fgByCode(dailyItems, 'injeksi', injCode);
+    const qty = parseNum(injQty);
     if (!date) return setInjMsg({ kind: 'err', text: 'Tanggal wajib diisi.' });
     if (!machine) return setInjMsg({ kind: 'err', text: 'Nama mesin wajib diisi.' });
     if (!operator) return setInjMsg({ kind: 'err', text: 'Nama operator wajib diisi.' });
-    if (!item) return setInjMsg({ kind: 'err', text: 'Pilih kode barang finish good Injection dulu.' });
-    if ([tutup, body, heat].some((v) => v === null || v < 0)) return setInjMsg({ kind: 'err', text: 'Tutup, body, dan heat transfer wajib diisi angka (boleh 0).' });
-    if (tutup + body + heat <= 0) return setInjMsg({ kind: 'err', text: 'Isi minimal satu komponen lebih dari 0.' });
+    if (!item) return setInjMsg({ kind: 'err', text: 'Kode barang tidak ditemukan — ketik kode finish good Injection yang ada di master (contoh: 40015). Kode baru ditambah lewat Hasil Produksi → Mesin Injection → Kelola Barang.' });
+    if (qty === null || qty <= 0) return setInjMsg({ kind: 'err', text: 'Hasil wajib diisi angka PCS lebih dari 0.' });
+    if (injEditId) {
+      const old = (injectionPcsEntries || []).find((x) => x.id === injEditId);
+      if (old) {
+        const oldItem = fgInjItems().find((it) => injItemMatch(old, it));
+        if (oldItem) {
+          const sisaSesudah = injSummary(doc, oldItem).sisaPcs - parseNumOr0(old.qty) + (oldItem.id === item.id ? qty : 0);
+          if (sisaSesudah < 0) return setInjMsg({ kind: 'err', text: 'Perubahan ini membuat sisa PCS minus karena sebagian sudah terpacking. Koreksi entri packing-nya dulu.' });
+        }
+      }
+    }
     const rec = {
       id: injEditId || uid(), date, machine, operator,
-      itemId: item.id, code: item.code || '', product: item.name,
-      tutup, body, heat, shift: pShift.injeksi,
+      itemId: item.id, code: item.code || injCode.trim(), product: item.name,
+      qty, unit: 'PCS', shift: pShift.injeksi,
     };
     const nextEntries = injEditId
-      ? (injectionEntries || []).map((x) => (x.id === injEditId ? rec : x))
-      : [...(injectionEntries || []), rec];
-    saveDoc({ ...doc, injectionEntries: nextEntries });
-    setInjTutup(''); setInjBody(''); setInjHeat(''); setInjEditId(null);
-    const isi = injIsiPerDus(item);
-    setInjMsg({ kind: 'ok', text: isi ? 'Hasil komponen tersimpan — dus terbentuk otomatis dari komponen tersedikit.' : 'Hasil komponen tersimpan. Isi per dus kode ini belum diisi, dus belum terbentuk — isi dulu di Kelola Barang.' });
+      ? (injectionPcsEntries || []).map((x) => (x.id === injEditId ? rec : x))
+      : [...(injectionPcsEntries || []), rec];
+    saveDoc({ ...doc, injectionPcsEntries: nextEntries });
+    setInjQty(''); setInjEditId(null);
+    setInjMsg({ kind: 'ok', text: 'Hasil mesin (PCS) tersimpan — siap dipacking karyawan packing di menu Packing.' });
   }
   function editInjection(en) {
     setInjEditId(en.id);
     setProdDate((prev) => ({ ...prev, injeksi: en.date }));
     setPMachine((prev) => ({ ...prev, injeksi: en.machine || '' }));
     setPOperator((prev) => ({ ...prev, injeksi: en.operator || '' }));
-    setInjItemId(en.itemId || (fgInjItems().find((it) => normCode(it.code) === normCode(en.code)) || {}).id || '');
-    setInjTutup(String(en.tutup ?? ''));
-    setInjBody(String(en.body ?? ''));
-    setInjHeat(String(en.heat ?? ''));
+    setInjCode(en.code || '');
+    setInjProduct(en.product || '');
+    setInjQty(String(en.qty ?? ''));
     setPShift((prev) => ({ ...prev, injeksi: en.shift || 'Pagi' }));
     setInjMsg({ kind: '', text: '' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   function deleteInjection(id) {
-    if (!window.confirm('Hapus entri komponen Injection ini? Dus otomatis dan sisa komponen akan dihitung ulang.')) return;
-    saveDoc({ ...doc, injectionEntries: (injectionEntries || []).filter((x) => x.id !== id) });
-    if (injEditId === id) { setInjEditId(null); setInjTutup(''); setInjBody(''); setInjHeat(''); }
+    const old = (injectionPcsEntries || []).find((x) => x.id === id);
+    if (old) {
+      const item = fgInjItems().find((it) => injItemMatch(old, it));
+      if (item && injSummary(doc, item).sisaPcs - parseNumOr0(old.qty) < 0) {
+        showToast('Tidak bisa dihapus: sebagian PCS ini sudah terpacking. Hapus/koreksi entri packing-nya dulu.');
+        return;
+      }
+    }
+    if (!window.confirm('Hapus entri hasil mesin (PCS) ini? Sisa PCS akan dihitung ulang.')) return;
+    saveDoc({ ...doc, injectionPcsEntries: (injectionPcsEntries || []).filter((x) => x.id !== id) });
+    if (injEditId === id) { setInjEditId(null); setInjQty(''); }
   }
   // Edit entri lama Injection (cara lama, satuan dus): sama seperti entri produksi lain.
   function editLegacy(en) {
@@ -1481,24 +1553,114 @@ export default function Page() {
     saveDoc({ ...doc, dailyItems: dailyItems.map((x) => (x.id === item.id ? rec : x)) });
   }
 
+  /* ---------- Packing Injection: karyawan packing mencatat DUS ---------- */
+  function submitPacking(e) {
+    e.preventDefault();
+    const date = packDate || todayWIB();
+    const item = fgInjItems().find((it) => it.id === packItemId) || null;
+    const dus = parseNum(packDus);
+    const petugas = packNames.map((n) => n.trim()).filter(Boolean);
+    if (!date) return setPackMsg({ kind: 'err', text: 'Tanggal wajib diisi.' });
+    if (!item) return setPackMsg({ kind: 'err', text: 'Pilih kode barang dulu.' });
+    if (!petugas.length) return setPackMsg({ kind: 'err', text: 'Nama petugas packing wajib diisi minimal satu orang.' });
+    if (dus === null || dus <= 0) return setPackMsg({ kind: 'err', text: 'Jumlah dus wajib diisi angka lebih dari 0.' });
+    const isi = injIsiPerDus(item);
+    if (!isi) return setPackMsg({ kind: 'err', text: `Isi per dus kode ${item.code || item.name} belum diisi — pcs packing belum bisa dihitung. Isi dulu di tabel stok menu Mesin Injection, atau Hasil Produksi → Mesin Injection → Kelola Barang.` });
+    const pcs = dus * isi;
+    const old = packEditId ? (packingEntries || []).find((x) => x.id === packEditId) : null;
+    const sisaTersedia = injSummary(doc, item).sisaPcs + (old && injItemMatch(old, item) ? packingPcsOf(old) : 0);
+    if (pcs > sisaTersedia) {
+      const maksDus = Math.floor(sisaTersedia / isi);
+      return setPackMsg({ kind: 'err', text: `Sisa PCS tidak cukup: perlu ${fmtNum(pcs)} pcs, sisa ${fmtNum(sisaTersedia)} pcs (maksimal ${fmtNum(maksDus)} dus). Kurangi jumlah dus-nya.` });
+    }
+    const rec = {
+      id: packEditId || uid(), date,
+      itemId: item.id, code: item.code || '', product: item.name,
+      dus, isiPerDus: isi, pcs, petugas, shift: packShift,
+    };
+    const nextEntries = packEditId
+      ? (packingEntries || []).map((x) => (x.id === packEditId ? rec : x))
+      : [...(packingEntries || []), rec];
+    saveDoc({ ...doc, packingEntries: nextEntries });
+    setPackDus(''); setPackEditId(null);
+    setPackMsg({ kind: 'ok', text: `Packing tersimpan: ${fmtNum(dus)} DUS (${fmtNum(pcs)} pcs) masuk stok dus Hasil Produksi.` });
+  }
+  function editPacking(en) {
+    setPackEditId(en.id);
+    setPackDate(en.date || todayWIB());
+    setPackItemId(en.itemId || (fgInjItems().find((it) => normCode(it.code) === normCode(en.code)) || {}).id || '');
+    setPackDus(String(en.dus ?? ''));
+    const names = Array.isArray(en.petugas) ? en.petugas.filter(Boolean) : String(en.petugas || en.operator || '').split('/').map((x) => x.trim()).filter(Boolean);
+    setPackNames(names.length ? names : ['']);
+    setPackShift(en.shift || 'Pagi');
+    setPackMsg({ kind: '', text: '' });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  function deletePacking(id) {
+    if (!window.confirm('Hapus entri packing ini? Sisa PCS dan stok dus akan dihitung ulang.')) return;
+    saveDoc({ ...doc, packingEntries: (packingEntries || []).filter((x) => x.id !== id) });
+    if (packEditId === id) { setPackEditId(null); setPackDus(''); }
+  }
+
+  const renderInjStockTable = () => {
+    const items = fgInjItems();
+    const q = injSearch.trim().toLowerCase();
+    const rows = items
+      .map((it) => ({ it, r: injSummary(doc, it), sohDus: sohOf(doc, today, 'fg-injeksi', it.id) }))
+      .filter(({ it, r }) => !q || it.name.toLowerCase().includes(q) || String(it.code || '').toLowerCase().includes(q) || r.entries > 0 || r.packingEntries > 0);
+    return (
+      <div>
+        <input type="text" value={injSearch} onChange={(e) => setInjSearch(e.target.value)} placeholder="Cari kode / nama barang..." aria-label="Cari kode barang injection" style={{ ...S.input, maxWidth: 340, marginBottom: 12 }} />
+        <div style={S.tableWrap}>
+          <table style={S.table}>
+            <thead>
+              <tr>
+                <th style={S.th}>Kode</th><th style={S.th}>Nama Barang</th><th style={S.thR}>Isi / Dus</th>
+                <th style={S.thR}>Sisa PCS Belum Terpacking</th><th style={S.thR}>Stok DUS Siap Kirim</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ it, r, sohDus }) => (
+                <tr key={it.id}>
+                  <td style={{ ...S.td, fontFamily: 'ui-monospace, monospace' }}>{it.code || '—'}</td>
+                  <td style={S.td}>{it.name}{r.entries || r.packingEntries ? '' : <span style={{ color: '#6b7280' }}> (belum ada entri)</span>}</td>
+                  <td style={S.tdR}>
+                    <input
+                      type="text" inputMode="decimal" aria-label={`Isi per dus ${it.name}`}
+                      defaultValue={r.isi ? String(r.isi) : ''} key={`${it.id}-${r.isi}`}
+                      placeholder="belum diisi"
+                      onBlur={(e) => { if (String(r.isi || '') !== e.target.value.trim()) setIsiPerDus(it, e.target.value); }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                      style={{ ...S.inputCell, width: 90, background: r.isi ? '#fff' : '#fffbeb' }}
+                    />
+                  </td>
+                  <td style={S.tdNum}>{fmtNum(r.sisaPcs)} PCS</td>
+                  <td style={S.tdNum}>{fmtNum(sohDus)} {it.unit || 'DUS'}</td>
+                </tr>
+              ))}
+              {!rows.length ? <tr><td colSpan={5} style={{ ...S.td, color: '#6b7280' }}>Tidak ada hasil untuk "{injSearch.trim()}"</td></tr> : null}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  };
+
   const renderInjection = () => {
     const date = prodDate.injeksi || todayWIB();
     const items = fgInjItems();
-    const selItem = items.find((it) => it.id === injItemId) || null;
+    const selItem = fgByCode(dailyItems, 'injeksi', injCode);
     const selIsi = selItem ? injIsiPerDus(selItem) : 0;
-    const list = (injectionEntries || [])
+    const list = (injectionPcsEntries || [])
       .filter((e) => e.date === date)
       .sort((a, b) => (a.shift === b.shift ? 0 : a.shift === 'Malam' ? -1 : 1));
     const legacy = (productionEntries || []).filter((e) => e.line === 'injeksi' && e.date === date);
-    const q = injSearch.trim().toLowerCase();
-    const stockRows = items
-      .map((it) => ({ it, r: injSummary(doc, it) }))
-      .filter(({ it, r }) => !q || it.name.toLowerCase().includes(q) || String(it.code || '').toLowerCase().includes(q) || r.entries > 0);
+    const legacyAlur = (injectionEntries || []).filter((e) => e.date === date);
     const noteKey = `injeksi|${date}`;
     return (
       <div>
         <h1 style={S.h1}>Mesin Injection</h1>
-        <p style={S.lead}>Operator mencatat hasil mesin per kode barang berupa tutup, body, dan heat transfer dalam PCS — {fmtDateLong(date)}. Dus finish good terbentuk otomatis dari komponen tersedikit dibagi isi per dus kode itu; sisanya menunggu komponen berikutnya.</p>
+        <p style={S.lead}>Operator mencatat hasil mesin dalam PCS per kode barang — {fmtDateLong(date)}. Sesudah itu karyawan packing mencatat dus-nya di menu Packing.</p>
         <div style={S.panel}>
           <h3 style={S.h3}>{injEditId ? 'Edit Hasil Mesin Injection — Operator' : 'Input Hasil Mesin Injection — Operator'}</h3>
           <form onSubmit={submitInjection}>
@@ -1518,29 +1680,21 @@ export default function Page() {
                 <input id="inj-operator" type="text" style={S.input} value={pOperator.injeksi} onChange={(e) => setProdField('injeksi', setPOperator, e.target.value)} placeholder="Nama operator (boleh lebih dari satu)" />
               </div>
               <div>
-                <label style={S.label} htmlFor="inj-item">Kode Barang <span style={S.req}>*</span></label>
-                <select id="inj-item" style={S.select} value={injItemId} onChange={(e) => setInjItemId(e.target.value)}>
-                  <option value="">— Pilih kode barang —</option>
-                  {items.map((it) => <option key={it.id} value={it.id}>{it.code ? `${it.code} — ` : ''}{it.name}</option>)}
-                </select>
+                <label style={S.label} htmlFor="inj-code">Kode Produk <span style={S.req}>*</span></label>
+                <input id="inj-code" type="text" style={S.input} value={injCode} onChange={(e) => onInjCodeChange(e.target.value)} placeholder="Contoh: 40015" />
               </div>
             </div>
-            {selItem && !selIsi ? <div style={S.warnBox}>⚠️ Isi per dus kode {selItem.code || selItem.name} belum diisi — dus belum bisa terbentuk otomatis. Isi dulu angka isi per dus-nya di tabel Stok Komponen di bawah, atau lewat Hasil Produksi → Mesin Injection → Kelola Barang.</div> : null}
-            {selItem && selIsi ? <p style={S.hint}>Isi per dus {selItem.code || selItem.name}: <strong>{fmtNum(selIsi)} pcs</strong>. Dus terbentuk dari komponen tersedikit kumulatif.</p> : null}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0 16px' }}>
+            <div style={S.grid2}>
               <div>
-                <label style={S.label} htmlFor="inj-tutup">Tutup (PCS) <span style={S.req}>*</span></label>
-                <input id="inj-tutup" type="text" inputMode="decimal" style={S.input} value={injTutup} onChange={(e) => setInjTutup(e.target.value)} placeholder="Jumlah tutup" />
+                <label style={S.label} htmlFor="inj-product">Produk</label>
+                <input id="inj-product" type="text" style={S.input} value={selItem ? selItem.name : injProduct} onChange={(e) => setInjProduct(e.target.value)} placeholder="Terisi otomatis dari kode produk" />
               </div>
               <div>
-                <label style={S.label} htmlFor="inj-body">Body (PCS) <span style={S.req}>*</span></label>
-                <input id="inj-body" type="text" inputMode="decimal" style={S.input} value={injBody} onChange={(e) => setInjBody(e.target.value)} placeholder="Jumlah body" />
-              </div>
-              <div>
-                <label style={S.label} htmlFor="inj-heat">Heat Transfer (PCS) <span style={S.req}>*</span></label>
-                <input id="inj-heat" type="text" inputMode="decimal" style={S.input} value={injHeat} onChange={(e) => setInjHeat(e.target.value)} placeholder="Jumlah heat transfer" />
+                <label style={S.label} htmlFor="inj-qty">Hasil (PCS) <span style={S.req}>*</span></label>
+                <input id="inj-qty" type="text" inputMode="decimal" style={S.input} value={injQty} onChange={(e) => setInjQty(e.target.value)} placeholder="Jumlah hasil dalam pcs" />
               </div>
             </div>
+            {selItem ? <p style={S.hint}>{selItem.code} — {selItem.name} ({selItem.unit}){selIsi ? <> · isi per dus <strong>{fmtNum(selIsi)} pcs</strong></> : <> · <strong>isi per dus belum diisi</strong> — isi dulu di tabel stok di bawah supaya packing bisa dihitung</>} · sisa PCS saat ini <strong>{fmtNum(injSummary(doc, selItem).sisaPcs)} PCS</strong></p> : null}
             <label style={S.label}>Shift <span style={S.req}>*</span></label>
             <div style={S.segWrap}>
               <button type="button" style={S.segBtn(pShift.injeksi === 'Pagi')} onClick={() => setProdField('injeksi', setPShift, 'Pagi')}>Pagi</button>
@@ -1549,63 +1703,29 @@ export default function Page() {
             {injMsg.text ? <div style={injMsg.kind === 'err' ? S.err : S.ok}>{injMsg.text}</div> : null}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="submit" style={S.btn}>{injEditId ? 'Simpan Perubahan' : 'Simpan Hasil Mesin Injection'}</button>
-              {injEditId ? <button type="button" style={S.btnSec} onClick={() => { setInjEditId(null); setInjTutup(''); setInjBody(''); setInjHeat(''); }}>Batal Edit</button> : null}
+              {injEditId ? <button type="button" style={S.btnSec} onClick={() => { setInjEditId(null); setInjQty(''); }}>Batal Edit</button> : null}
               <button type="button" style={S.btnSec} onClick={() => downloadInjectionXlsx(date)}>Export Excel (.xlsx)</button>
             </div>
           </form>
         </div>
 
         <div style={S.panel}>
-          <h3 style={S.h3}>Stok Komponen &amp; Dus Otomatis</h3>
-          <p style={S.hint}>Dus terbentuk otomatis masuk QTY IN Hasil Produksi → Mesin Injection. Isi per dus tiap kode bisa diubah langsung di kolomnya (tekan Enter / pindah kolom untuk menyimpan), atau lewat Kelola Barang di Hasil Produksi. Kode barang baru juga ditambah di sana.</p>
-          <input type="text" value={injSearch} onChange={(e) => setInjSearch(e.target.value)} placeholder="Cari kode / nama barang..." aria-label="Cari kode barang injection" style={{ ...S.input, maxWidth: 340, marginBottom: 12 }} />
-          <div style={S.tableWrap}>
-            <table style={S.table}>
-              <thead>
-                <tr>
-                  <th style={S.th}>Kode</th><th style={S.th}>Nama Barang</th><th style={S.thR}>Isi / Dus</th>
-                  <th style={S.thR}>Sisa Tutup</th><th style={S.thR}>Sisa Body</th><th style={S.thR}>Sisa Heat</th>
-                  <th style={S.thR}>Dus Terbentuk</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stockRows.map(({ it, r }) => (
-                  <tr key={it.id}>
-                    <td style={{ ...S.td, fontFamily: 'ui-monospace, monospace' }}>{it.code || '—'}</td>
-                    <td style={S.td}>{it.name}{r.entries ? '' : <span style={{ color: '#6b7280' }}> (belum ada entri)</span>}</td>
-                    <td style={S.tdR}>
-                      <input
-                        type="text" inputMode="decimal" aria-label={`Isi per dus ${it.name}`}
-                        defaultValue={r.isi ? String(r.isi) : ''} key={`${it.id}-${r.isi}`}
-                        placeholder="belum diisi"
-                        onBlur={(e) => { if (String(r.isi || '') !== e.target.value.trim()) setIsiPerDus(it, e.target.value); }}
-                        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-                        style={{ ...S.inputCell, width: 90, background: r.isi ? '#fff' : '#fffbeb' }}
-                      />
-                    </td>
-                    <td style={S.tdR}>{fmtNum(r.sisa.tutup)}</td>
-                    <td style={S.tdR}>{fmtNum(r.sisa.body)}</td>
-                    <td style={S.tdR}>{fmtNum(r.sisa.heat)}</td>
-                    <td style={S.tdNum}>{r.isi ? `${fmtNum(r.dus)} DUS` : '—'}</td>
-                  </tr>
-                ))}
-                {!stockRows.length ? <tr><td colSpan={7} style={{ ...S.td, color: '#6b7280' }}>Tidak ada hasil untuk "{injSearch.trim()}"</td></tr> : null}
-              </tbody>
-            </table>
-          </div>
+          <h3 style={S.h3}>Stok Injection — Sisa PCS &amp; Stok DUS</h3>
+          <p style={S.hint}>Sisa PCS berkurang saat karyawan packing mencatat dus di menu Packing; stok dus masuk QTY IN Hasil Produksi → Mesin Injection. Isi per dus tiap kode bisa diubah langsung di kolomnya (tekan Enter / pindah kolom untuk menyimpan), atau lewat Kelola Barang di Hasil Produksi. Kode barang baru juga ditambah di sana.</p>
+          {renderInjStockTable()}
         </div>
 
         <div style={S.panel}>
-          <h3 style={S.h3}>Entri Komponen {fmtDateLong(date)} — {list.length} entri</h3>
+          <h3 style={S.h3}>Entri Operator (PCS) {fmtDateLong(date)} — {list.length} entri</h3>
           <div style={{ marginBottom: 10 }}>
             <button type="button" style={S.btnSec} onClick={() => setManageInj(!manageInj)}>{manageInj ? 'Tutup Kelola' : 'Kelola (edit/hapus)'}</button>
           </div>
-          {!list.length ? <div style={S.empty}>Belum ada entri komponen pada tanggal ini.</div> : null}
+          {!list.length ? <div style={S.empty}>Belum ada entri operator pada tanggal ini.</div> : null}
           {list.map((e) => (
             <div key={e.id} style={S.entry}>
               <div style={S.entryTop}>
                 <span style={S.job}>{e.code ? `${e.code} — ${e.product}` : e.product}</span>
-                <span style={S.qty}>Tutup {fmtNum(e.tutup)} · Body {fmtNum(e.body)} · Heat {fmtNum(e.heat)} PCS</span>
+                <span style={S.qty}>{fmtNum(e.qty)} PCS</span>
               </div>
               <div style={S.entrySub}>
                 <span style={{ ...S.who, marginTop: 0 }}>
@@ -1620,9 +1740,26 @@ export default function Page() {
               </div>
             </div>
           ))}
+          {legacyAlur.length ? (
+            <div style={{ marginTop: 14 }}>
+              <h4 style={S.secttl}>Entri Alur Sebelumnya — {legacyAlur.length} entri</h4>
+              <p style={S.hint}>Entri yang sudah tercatat sebelum alur operator–packing ini tetap tersimpan dan dihitung sebagai PCS masuk, supaya hasilnya tidak hilang.</p>
+              {legacyAlur.map((e) => (
+                <div key={e.id} style={S.entry}>
+                  <div style={S.entryTop}>
+                    <span style={S.job}>{e.code ? `${e.code} — ${e.product}` : e.product}</span>
+                    <span style={S.qty}>{fmtNum(legacyInjPcs(e))} PCS</span>
+                  </div>
+                  <div style={S.entrySub}>
+                    <span style={{ ...S.who, marginTop: 0 }}><span style={{ ...S.machine, marginTop: 0 }}>Mesin: {e.machine}</span> · {e.operator} — <span style={S.tagShift(e.shift)}>Shift {e.shift}</span></span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
           {legacy.length ? (
             <div style={{ marginTop: 14 }}>
-              <h4 style={S.secttl}>Entri Lama (sebelum alur komponen) — {legacy.length} entri</h4>
+              <h4 style={S.secttl}>Entri Lama (sebelum alur operator–packing) — {legacy.length} entri</h4>
               <p style={S.hint}>Entri hasil Injection cara lama pada tanggal ini tetap dihitung ke Hasil Produksi seperti sebelumnya.</p>
               {legacyMsg.text ? <div style={legacyMsg.kind === 'err' ? S.err : S.ok}>{legacyMsg.text}</div> : null}
               {legacyEdit ? (
@@ -1709,6 +1846,117 @@ export default function Page() {
     );
   };
 
+  const renderPacking = () => {
+    const date = packDate || todayWIB();
+    const items = fgInjItems();
+    const selItem = items.find((it) => it.id === packItemId) || null;
+    const selIsi = selItem ? injIsiPerDus(selItem) : 0;
+    const selSummary = selItem ? injSummary(doc, selItem) : null;
+    const old = packEditId ? (packingEntries || []).find((x) => x.id === packEditId) : null;
+    const sisaTersedia = selSummary ? selSummary.sisaPcs + (old && injItemMatch(old, selItem) ? packingPcsOf(old) : 0) : 0;
+    const dusNum = parseNum(packDus);
+    const pcsPreview = selIsi && dusNum !== null && dusNum > 0 ? dusNum * selIsi : 0;
+    const kurang = pcsPreview > sisaTersedia;
+    const list = (packingEntries || [])
+      .filter((e) => e.date === date)
+      .sort((a, b) => (a.shift === b.shift ? 0 : a.shift === 'Malam' ? -1 : 1));
+    return (
+      <div>
+        <h1 style={S.h1}>Packing</h1>
+        <p style={S.lead}>Karyawan packing mencatat dus finish good Mesin Injection yang selesai dipacking — {fmtDateLong(date)}. Pcs-nya terhitung otomatis dari isi per dus, sisa PCS berkurang, stok dus bertambah.</p>
+        <div style={S.panel}>
+          <h3 style={S.h3}>{packEditId ? 'Edit Packing — Karyawan Packing' : 'Input Packing — Karyawan Packing'}</h3>
+          <form onSubmit={submitPacking}>
+            <div style={S.grid2}>
+              <div>
+                <label style={S.label} htmlFor="pack-date">Tanggal <span style={S.req}>*</span></label>
+                <input id="pack-date" type="date" style={S.input} value={date} onChange={(e) => setPackDate(e.target.value)} />
+              </div>
+              <div>
+                <label style={S.label} htmlFor="pack-item">Kode Barang <span style={S.req}>*</span></label>
+                <select id="pack-item" style={S.select} value={packItemId} onChange={(e) => setPackItemId(e.target.value)}>
+                  <option value="">— Pilih kode barang —</option>
+                  {items.map((it) => <option key={it.id} value={it.id}>{it.code ? `${it.code} — ` : ''}{it.name}</option>)}
+                </select>
+              </div>
+            </div>
+            {selItem && !selIsi ? <div style={S.warnBox}>⚠️ Isi per dus kode {selItem.code || selItem.name} belum diisi — pcs packing belum bisa dihitung. Isi dulu angka isi per dus-nya di tabel stok menu Mesin Injection, atau lewat Hasil Produksi → Mesin Injection → Kelola Barang.</div> : null}
+            {selItem && selIsi ? <p style={S.hint}>Isi per dus {selItem.code || selItem.name}: <strong>{fmtNum(selIsi)} pcs</strong> · sisa PCS belum terpacking: <strong>{fmtNum(sisaTersedia)} PCS</strong> (maksimal {fmtNum(Math.floor(sisaTersedia / selIsi))} dus)</p> : null}
+            <div style={S.grid2}>
+              <div>
+                <label style={S.label} htmlFor="pack-dus">Jumlah Dus Selesai Dipacking <span style={S.req}>*</span></label>
+                <input id="pack-dus" type="text" inputMode="decimal" style={S.input} value={packDus} onChange={(e) => setPackDus(e.target.value)} placeholder="Jumlah dus" />
+              </div>
+              <div>
+                <label style={S.label}>Pcs Terpacking (otomatis)</label>
+                <input type="text" style={{ ...S.input, background: '#f9fafb' }} value={pcsPreview ? `${fmtNum(pcsPreview)} PCS` : ''} placeholder="Dus x isi per dus" readOnly />
+              </div>
+            </div>
+            {kurang ? <div style={S.warnBox}>⚠️ Sisa PCS tidak cukup: perlu {fmtNum(pcsPreview)} pcs, sisa {fmtNum(sisaTersedia)} pcs (maksimal {fmtNum(Math.floor(sisaTersedia / selIsi))} dus). Kurangi jumlah dus-nya — simpan ditahan.</div> : null}
+            <label style={S.label}>Nama Petugas Packing <span style={S.req}>*</span></label>
+            {packNames.map((name, i) => (
+              <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                <input
+                  type="text" style={{ ...S.input, flex: 1 }} value={name}
+                  onChange={(e) => setPackNames((prev) => prev.map((n, j) => (j === i ? e.target.value : n)))}
+                  placeholder={i === 0 ? 'Nama petugas packing' : 'Nama petugas berikutnya'}
+                  aria-label={`Nama petugas packing ${i + 1}`}
+                />
+                {packNames.length > 1 ? (
+                  <button type="button" style={S.btnSec} onClick={() => setPackNames((prev) => prev.filter((_, j) => j !== i))}>Hapus Nama</button>
+                ) : null}
+              </div>
+            ))}
+            <div style={{ marginBottom: 12 }}>
+              <button type="button" style={S.btnSec} onClick={() => setPackNames((prev) => [...prev, ''])}>+ Tambah Nama Petugas</button>
+            </div>
+            <label style={S.label}>Shift <span style={S.req}>*</span></label>
+            <div style={S.segWrap}>
+              <button type="button" style={S.segBtn(packShift === 'Pagi')} onClick={() => setPackShift('Pagi')}>Pagi</button>
+              <button type="button" style={S.segBtn(packShift === 'Malam')} onClick={() => setPackShift('Malam')}>Malam</button>
+            </div>
+            {packMsg.text ? <div style={packMsg.kind === 'err' ? S.err : S.ok}>{packMsg.text}</div> : null}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="submit" style={S.btn} disabled={kurang || (selItem && !selIsi)}>{packEditId ? 'Simpan Perubahan' : 'Simpan Packing'}</button>
+              {packEditId ? <button type="button" style={S.btnSec} onClick={() => { setPackEditId(null); setPackDus(''); setPackNames(['']); }}>Batal Edit</button> : null}
+              <button type="button" style={S.btnSec} onClick={() => downloadPackingXlsx(date)}>Export Excel (.xlsx)</button>
+            </div>
+          </form>
+        </div>
+
+        <div style={S.panel}>
+          <h3 style={S.h3}>Stok Injection — Sisa PCS &amp; Stok DUS</h3>
+          {renderInjStockTable()}
+        </div>
+
+        <div style={S.panel}>
+          <h3 style={S.h3}>Entri Packing {fmtDateLong(date)} — {list.length} entri</h3>
+          <div style={{ marginBottom: 10 }}>
+            <button type="button" style={S.btnSec} onClick={() => setManagePack(!managePack)}>{managePack ? 'Tutup Kelola' : 'Kelola (edit/hapus)'}</button>
+          </div>
+          {!list.length ? <div style={S.empty}>Belum ada entri packing pada tanggal ini.</div> : null}
+          {list.map((e) => (
+            <div key={e.id} style={S.entry}>
+              <div style={S.entryTop}>
+                <span style={S.job}>{e.code ? `${e.code} — ${e.product}` : e.product}</span>
+                <span style={S.qty}>{fmtNum(e.dus)} DUS · {fmtNum(packingPcsOf(e))} PCS</span>
+              </div>
+              <div style={S.entrySub}>
+                <span style={{ ...S.who, marginTop: 0 }}>{petugasLabel(e)} — <span style={S.tagShift(e.shift)}>Shift {e.shift}</span></span>
+                {managePack ? (
+                  <span style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
+                    <button type="button" style={S.btnMini} onClick={() => editPacking(e)}>Edit</button>
+                    <button type="button" style={S.btnMiniDanger} onClick={() => deletePacking(e.id)}>Hapus</button>
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
   /* ---------- Tampilan utama ---------- */
   const NAV = [
     { id: 'beranda', label: 'Beranda' },
@@ -1716,6 +1964,7 @@ export default function Page() {
     { id: 'sablon', label: 'Mesin Sablon' },
     { id: 'tas', label: 'Mesin Tas' },
     { id: 'injeksi', label: 'Mesin Injection' },
+    { id: 'packing', label: 'Packing' },
     { id: 'hasil', label: 'Hasil Produksi' },
   ];
 
@@ -1767,8 +2016,8 @@ export default function Page() {
                 </div>
                 <div style={S.statCard}>
                   <div style={S.statLabel}>Mesin Injection Hari Ini</div>
-                  <div style={S.statVal}>{prodTodayInj.length + (injectionEntries || []).filter((e) => e.date === today).length}</div>
-                  <div style={S.statSub}>entri komponen {(injectionEntries || []).filter((e) => e.date === today).length} · dus otomatis total {fmtNum(fgInjItems().reduce((a, it) => a + injSummary(doc, it).dus, 0))} DUS</div>
+                  <div style={S.statVal}>{prodTodayInj.length + (injectionPcsEntries || []).filter((e) => e.date === today).length}</div>
+                  <div style={S.statSub}>entri operator PCS {(injectionPcsEntries || []).filter((e) => e.date === today).length} · packing hari ini {fmtNum((packingEntries || []).filter((e) => e.date === today).reduce((a, e) => a + parseNumOr0(e.dus), 0))} DUS · sisa PCS {fmtNum(fgInjItems().reduce((a, it) => a + injSummary(doc, it).sisaPcs, 0))}</div>
                 </div>
                 <div style={S.statCard}>
                   <div style={S.statLabel}>Total SOH Finish Good</div>
@@ -1783,7 +2032,7 @@ export default function Page() {
               </div>
               <div style={S.panel}>
                 <h3 style={S.h3}>Export Excel</h3>
-                <p style={S.hint}>Satu file rangkuman hasil mesin dan produksi: Ringkasan, Stok, Sablon, Tas, Injection, Hasil Produksi, dan Riwayat. Tiap menu juga punya tombol Export Excel sendiri.</p>
+                <p style={S.hint}>Satu file rangkuman hasil mesin dan produksi: Ringkasan, Stok, Sablon, Tas, Injection, Packing, Hasil Produksi, dan Riwayat. Tiap menu juga punya tombol Export Excel sendiri.</p>
                 <button type="button" style={{ ...S.btn, fontSize: 16, padding: '12px 22px' }} onClick={downloadAllXlsx}>Export Semua (.xlsx)</button>
               </div>
               <div style={S.panel}>
@@ -1802,7 +2051,8 @@ export default function Page() {
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <button type="button" style={S.btnSmall} onClick={() => setTab('sablon')}>Mesin Sablon — {prodTodaySablon.length} entri hari ini</button>
                   <button type="button" style={S.btnSmall} onClick={() => setTab('tas')}>Mesin Tas — {prodTodayTas.length} entri hari ini</button>
-                  <button type="button" style={S.btnSmall} onClick={() => setTab('injeksi')}>Mesin Injection — {prodTodayInj.length} entri hari ini</button>
+                  <button type="button" style={S.btnSmall} onClick={() => setTab('injeksi')}>Mesin Injection — {(injectionPcsEntries || []).filter((e) => e.date === today).length} entri hari ini</button>
+                  <button type="button" style={S.btnSmall} onClick={() => setTab('packing')}>Packing — {(packingEntries || []).filter((e) => e.date === today).length} entri hari ini</button>
                   <button type="button" style={S.btnSmall} onClick={() => setTab('hasil')}>Hasil Produksi</button>
                   <button type="button" style={S.btnSmall} onClick={() => setTab('stok')}>Stok Bahan Baku</button>
                 </div>
@@ -2095,6 +2345,7 @@ export default function Page() {
           {tab === 'sablon' && renderProduction('sablon')}
           {tab === 'tas' && renderProduction('tas')}
           {tab === 'injeksi' && renderInjection()}
+          {tab === 'packing' && renderPacking()}
 
           {tab === 'hasil' && (
             <div>
@@ -2138,7 +2389,7 @@ export default function Page() {
                         <div>
                           <label style={S.label}>Isi per Dus (pcs)</label>
                           <input type="text" inputMode="decimal" style={S.input} value={hgIsi} onChange={(e) => setHgIsi(e.target.value)} placeholder="Contoh: 200 — kosongkan bila belum tahu" />
-                          <p style={S.fieldHint}>Dus finish good terbentuk otomatis dari komponen tutup/body/heat transfer tersedikit dibagi isi per dus ini. Berbeda-beda tiap kode barang.</p>
+                          <p style={S.fieldHint}>Pcs packing terhitung otomatis: dus yang dicatat karyawan packing dikali isi per dus ini. Berbeda-beda tiap kode barang.</p>
                         </div>
                       ) : null}
                       <div style={{ display: 'flex', gap: 8 }}>

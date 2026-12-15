@@ -22,6 +22,8 @@ export async function POST(req) {
     dailyStock: body.dailyStock && typeof body.dailyStock === 'object' ? body.dailyStock : {},
     productionEntries: Array.isArray(body.productionEntries) ? body.productionEntries : [],
     injectionEntries: Array.isArray(body.injectionEntries) ? body.injectionEntries : [],
+    injectionPcsEntries: Array.isArray(body.injectionPcsEntries) ? body.injectionPcsEntries : [],
+    packingEntries: Array.isArray(body.packingEntries) ? body.packingEntries : [],
     dailyNotes: body.dailyNotes && typeof body.dailyNotes === 'object' ? body.dailyNotes : {},
   };
   // Gabungkan dengan dokumen tersimpan: hanya perubahan yang disebut klien
