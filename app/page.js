@@ -158,7 +158,7 @@ const PROD_UNITS = ['PCS', 'ROLL', 'DUS', 'BALL'];
 const CIKUPA_NOTE = 'STOCK BAHAN MCD PINK, DAN REDDOG BELUM DI KURANGI PEMAKAIAN SHIF INI';
 
 function emptyDocState() {
-  return { materials: [], dailyItems: [], cikupa: [], stockEntries: [], dailyStock: {}, productionEntries: [], dailyNotes: {} };
+  return { materials: [], dailyItems: [], cikupa: [], stockEntries: [], dailyStock: {}, productionEntries: [], injectionEntries: [], dailyNotes: {} };
 }
 
 /* ---------- Helper laporan stok harian ---------- */
@@ -214,8 +214,61 @@ function autoInOf(doc, date, cat, item) {
   const list = autoIndex(doc)[`${date}|${line}|${item.unit}`] || [];
   const itemCode = normCode(item.code);
   const itemName = normName(item.name);
-  return list.reduce((sum, e) => sum + (((itemCode && e.code === itemCode) || e.name === itemName) ? e.qty : 0), 0);
+  const fromProd = list.reduce((sum, e) => sum + (((itemCode && e.code === itemCode) || e.name === itemName) ? e.qty : 0), 0);
+  // Finish good injeksi: dus otomatis dari komponen tutup/body/heat transfer.
+  const fromInj = cat === 'fg-injeksi' ? injAutoInOnDate(doc, date, item) : 0;
+  return fromProd + fromInj;
 }
+/* ---------- Komponen Mesin Injection (tutup/body/heat transfer -> dus otomatis) ----------
+   Operator mencatat tiga komponen dalam PCS per kode barang finish good injeksi.
+   Dus finish good terbentuk otomatis dari komponen tersedikit kumulatif dibagi
+   isi per dus kode itu (dibulatkan ke bawah); sisa tiap komponen menunggu.
+   Isi per dus disimpan di master barang (dailyItems fg-injeksi: isiPerDus);
+   kosong/0 = dus belum terbentuk. */
+function injIsiPerDus(item) {
+  const v = parseNumOr0(item && item.isiPerDus);
+  return v > 0 ? v : 0;
+}
+function injEntriesOf(doc, item) {
+  if (!item) return [];
+  const code = normCode(item.code);
+  return (doc.injectionEntries || []).filter((e) => e && (e.itemId === item.id || (!e.itemId && code && normCode(e.code) === code)));
+}
+function injTotals(doc, item, upToDate) {
+  const t = { tutup: 0, body: 0, heat: 0 };
+  injEntriesOf(doc, item).forEach((e) => {
+    if (upToDate && (e.date || '') > upToDate) return;
+    t.tutup += parseNumOr0(e.tutup);
+    t.body += parseNumOr0(e.body);
+    t.heat += parseNumOr0(e.heat);
+  });
+  return t;
+}
+function injDusOf(totals, isi) {
+  if (!isi || isi <= 0) return 0;
+  return Math.floor(Math.min(totals.tutup, totals.body, totals.heat) / isi);
+}
+// Ringkasan satu kode: total komponen, dus terbentuk, sisa tiap komponen.
+function injSummary(doc, item) {
+  const isi = injIsiPerDus(item);
+  const totals = injTotals(doc, item);
+  const dus = injDusOf(totals, isi);
+  return {
+    isi, totals, dus,
+    sisa: { tutup: totals.tutup - dus * isi, body: totals.body - dus * isi, heat: totals.heat - dus * isi },
+    entries: injEntriesOf(doc, item).length,
+  };
+}
+// Dus otomatis yang terbentuk PADA satu tanggal (kumulatif s.d. tanggal itu
+// dikurangi kumulatif sebelum tanggal itu) — inilah QTY IN otomatis hari itu.
+function injAutoInOnDate(doc, date, item) {
+  const isi = injIsiPerDus(item);
+  if (!isi || !date) return 0;
+  const before = injDusOf(injTotals(doc, item, shiftDateStr(date, -1)), isi);
+  const upto = injDusOf(injTotals(doc, item, date), isi);
+  return Math.max(0, upto - before);
+}
+
 // Alasan entri produksi tidak masuk QTY IN Hasil Produksi, atau null bila cocok.
 // Memakai aturan pencocokan yang sama persis dengan autoInOf (lini sama, satuan
 // sama, dan kode sama ATAU nama sama); tanggal tidak menentukan cocok/tidak karena
@@ -369,7 +422,7 @@ export default function Page() {
   const [pCode, setPCode] = useState({ sablon: '', tas: '', injeksi: '' });
   const [pProduct, setPProduct] = useState({ sablon: '', tas: '', injeksi: '' });
   const [pQty, setPQty] = useState({ sablon: '', tas: '', injeksi: '' });
-  const [pUnit, setPUnit] = useState({ sablon: 'PCS', tas: 'ROLL', injeksi: 'PCS' });
+  const [pUnit, setPUnit] = useState({ sablon: 'ROLL', tas: 'DUS', injeksi: 'PCS' });
   const [pShift, setPShift] = useState({ sablon: 'Pagi', tas: 'Pagi', injeksi: 'Pagi' });
   const [pMsg, setPMsg] = useState({ sablon: { kind: '', text: '' }, tas: { kind: '', text: '' }, injeksi: { kind: '', text: '' } });
   const [pEditId, setPEditId] = useState({ sablon: null, tas: null, injeksi: null });
@@ -387,7 +440,17 @@ export default function Page() {
   const [hgCode, setHgCode] = useState('');
   const [hgName, setHgName] = useState('');
   const [hgUnit, setHgUnit] = useState('DUS');
+  const [hgIsi, setHgIsi] = useState('');
   const [hgEditId, setHgEditId] = useState(null);
+  // Form komponen Mesin Injection (operator: tutup/body/heat transfer PCS)
+  const [injItemId, setInjItemId] = useState('');
+  const [injTutup, setInjTutup] = useState('');
+  const [injBody, setInjBody] = useState('');
+  const [injHeat, setInjHeat] = useState('');
+  const [injEditId, setInjEditId] = useState(null);
+  const [injMsg, setInjMsg] = useState({ kind: '', text: '' });
+  const [manageInj, setManageInj] = useState(false);
+  const [injSearch, setInjSearch] = useState('');
 
   const loadedRef = useRef(false);
   const docRef = useRef(doc);
@@ -415,6 +478,7 @@ export default function Page() {
           stockEntries: Array.isArray(d.stockEntries) ? d.stockEntries : [],
           dailyStock: d.dailyStock && typeof d.dailyStock === 'object' ? d.dailyStock : {},
           productionEntries: Array.isArray(d.productionEntries) ? d.productionEntries : [],
+          injectionEntries: Array.isArray(d.injectionEntries) ? d.injectionEntries : [],
           dailyNotes: d.dailyNotes && typeof d.dailyNotes === 'object' ? d.dailyNotes : {},
         });
         loadedRef.current = true;
@@ -506,6 +570,7 @@ export default function Page() {
       stockEntries: diffList(prev.stockEntries, next.stockEntries),
       dailyStock: diffCells(prev.dailyStock, next.dailyStock),
       productionEntries: diffList(prev.productionEntries, next.productionEntries),
+      injectionEntries: diffList(prev.injectionEntries, next.injectionEntries),
       dailyNotes: diffNotes(prev.dailyNotes, next.dailyNotes),
     };
     setDoc(next);
@@ -531,6 +596,7 @@ export default function Page() {
           stockEntries: Array.isArray(data.doc.stockEntries) ? data.doc.stockEntries : next.stockEntries,
           dailyStock: data.doc.dailyStock && typeof data.doc.dailyStock === 'object' ? data.doc.dailyStock : next.dailyStock,
           productionEntries: Array.isArray(data.doc.productionEntries) ? data.doc.productionEntries : next.productionEntries,
+          injectionEntries: Array.isArray(data.doc.injectionEntries) ? data.doc.injectionEntries : next.injectionEntries,
           dailyNotes: data.doc.dailyNotes && typeof data.doc.dailyNotes === 'object' ? data.doc.dailyNotes : next.dailyNotes,
         });
       }
@@ -559,6 +625,7 @@ export default function Page() {
             stockEntries: Array.isArray(d.stockEntries) ? d.stockEntries : [],
             dailyStock: d.dailyStock && typeof d.dailyStock === 'object' ? d.dailyStock : {},
             productionEntries: Array.isArray(d.productionEntries) ? d.productionEntries : [],
+            injectionEntries: Array.isArray(d.injectionEntries) ? d.injectionEntries : [],
             dailyNotes: d.dailyNotes && typeof d.dailyNotes === 'object' ? d.dailyNotes : {},
           });
         })
@@ -572,7 +639,7 @@ export default function Page() {
     };
   }, []);
 
-  const { materials, dailyItems, cikupa, stockEntries, dailyStock, productionEntries, dailyNotes } = doc;
+  const { materials, dailyItems, cikupa, stockEntries, dailyStock, productionEntries, injectionEntries, dailyNotes } = doc;
 
   /* ---------- Jam WIB ---------- */
   const wib = wibParts(now);
@@ -710,6 +777,130 @@ export default function Page() {
     }
   }
 
+  /* ---------- Export Excel semua menu + Export Semua ---------- */
+  const fgInjItems = () => dailyItems.filter((it) => it.category === 'fg-injeksi');
+  function sheetFromAoa(wb, name, aoa, cols) {
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    if (cols) ws['!cols'] = cols.map((wch) => ({ wch }));
+    XLSX.utils.book_append_sheet(wb, ws, name.slice(0, 31));
+    return ws;
+  }
+  function prodAoa(line, list) {
+    const aoa = [[`LAPORAN PRODUKSI ${LINE_LABEL[line].toUpperCase()}`], [], ['NO', 'TANGGAL', 'MESIN', 'OPERATOR', 'KODE', 'PRODUK', 'HASIL', 'SATUAN', 'SHIFT']];
+    [...list].sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach((e, i) => aoa.push([i + 1, e.date, e.machine, e.operator, e.code || '', e.product, e.qty, e.unit, e.shift]));
+    return aoa;
+  }
+  function injEntriesAoa(list) {
+    const aoa = [['HASIL MESIN INJECTION — KOMPONEN (PCS)'], [], ['NO', 'TANGGAL', 'MESIN', 'OPERATOR', 'KODE', 'PRODUK', 'TUTUP (PCS)', 'BODY (PCS)', 'HEAT TRANSFER (PCS)', 'SHIFT']];
+    [...list].sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach((e, i) => aoa.push([i + 1, e.date, e.machine, e.operator, e.code || '', e.product, parseNumOr0(e.tutup), parseNumOr0(e.body), parseNumOr0(e.heat), e.shift]));
+    return aoa;
+  }
+  function injStockAoa() {
+    const aoa = [['STOK KOMPONEN & DUS OTOMATIS — MESIN INJECTION'], [], ['KODE', 'NAMA BARANG', 'ISI PER DUS', 'TOTAL TUTUP', 'TOTAL BODY', 'TOTAL HEAT TRANSFER', 'DUS TERBENTUK', 'SISA TUTUP', 'SISA BODY', 'SISA HEAT TRANSFER']];
+    fgInjItems().forEach((it) => {
+      const r = injSummary(doc, it);
+      aoa.push([it.code || '', it.name, r.isi || '', r.totals.tutup, r.totals.body, r.totals.heat, r.dus, r.sisa.tutup, r.sisa.body, r.sisa.heat]);
+    });
+    return aoa;
+  }
+  function dailyAoa(date, cat) {
+    const d = dailyReportData(date, cat);
+    const aoa = [[d.title], [fmtDateLong(date)], [], ['NO', 'KODE', 'NAMA BARANG', 'SATUAN', 'BEGIN', 'QTY IN', 'QTY OUT', 'SOH']];
+    d.rows.forEach((r) => aoa.push([r.no, r.code, r.name, r.unit, r.begin === '' ? '' : r.begin, r.in, r.out, r.soh]));
+    aoa.push([]); aoa.push(['TOTAL', '', '', '', '', d.totIn, d.totOut, '']);
+    return aoa;
+  }
+  function stokAoa(date) {
+    const aoa = [['STOK BAHAN BAKU'], [fmtDateLong(date)], []];
+    ['pasta', 'pigmen'].forEach((cat) => { dailyAoa(date, cat).forEach((r) => aoa.push(r)); aoa.push([]); });
+    aoa.push(['SISA BAHAN BAKU (KARTU STOK)'], ['MATERIAL', 'LINI', 'SUPPLIER', 'UKURAN', 'SATUAN', 'SISA']);
+    materials.forEach((m) => aoa.push([m.name, m.line === 'tas' ? 'Mesin Tas' : 'Mesin Injection', m.supplier || '', m.spec || '', m.unit, cardBalance(doc, m.id)]));
+    aoa.push([]); aoa.push(['STOK BAHAN SPUNBOND DI CIKUPA'], ['WARNA BAHAN', 'NAMA PT', 'UKURAN', 'JUMLAH ROLL', 'KETERANGAN']);
+    cikupa.forEach((r) => aoa.push([r.name, r.supplier || '', r.spec || '', r.qty, r.note || '']));
+    aoa.push(['TOTAL ROLL CIKUPA', '', '', cikupa.reduce((a, r) => a + parseNumOr0(r.qty), 0), '']);
+    return aoa;
+  }
+  // Export menu Stok Bahan Baku (sub aktif: pasta/pigmen/bahan tas/bahan injection).
+  function downloadStokXlsx() {
+    try {
+      const date = sDate || todayWIB();
+      const wb = XLSX.utils.book_new();
+      if (isDailyCat) {
+        sheetFromAoa(wb, CATEGORIES[stokSub].label, dailyAoa(date, stokSub), [5, 10, 46, 8, 12, 12, 12, 12]);
+      } else {
+        const aoa = [[`LAPORAN HARIAN BAHAN BAKU ${stokSub === 'tas' ? 'MESIN TAS' : 'MESIN INJECTION'}`], [fmtDateLong(date)], [], ['NO', 'MATERIAL', 'SATUAN', 'BEGIN', 'QTY IN', 'QTY OUT', 'SOH', 'KETERANGAN']];
+        materials.filter((m) => m.line === stokSub).forEach((m, i) => { const r = matDailyRow(doc, m.id, date); aoa.push([i + 1, m.name, m.unit, r.begin, r.in, r.out, r.soh, r.ket]); });
+        if (stokSub === 'tas') {
+          aoa.push([]); aoa.push(['STOK BAHAN SPUNBOND DI CIKUPA'], ['WARNA BAHAN', 'NAMA PT', 'UKURAN', 'JUMLAH ROLL', 'KETERANGAN']);
+          cikupa.forEach((r) => aoa.push([r.name, r.supplier || '', r.spec || '', r.qty, r.note || '']));
+        }
+        sheetFromAoa(wb, 'Stok Bahan Baku', aoa, [5, 40, 10, 12, 12, 12, 12, 40]);
+        if (cardMat) {
+          const rows = cardRows(doc, cardMat.id);
+          const kaoa = [[`KARTU STOK — ${cardMat.name}`], [], ['NO', 'TANGGAL', 'KETERANGAN', 'MASUK', 'KELUAR', 'SISA']];
+          rows.forEach((e, i) => kaoa.push([i + 1, e.date || '', e.note || '', e.type === 'KB' ? '' : parseNumOr0(e.masuk), e.type === 'KB' ? parseNumOr0(e.keluar) : '', e.sisa]));
+          sheetFromAoa(wb, 'Kartu Stok', kaoa, [5, 13, 48, 12, 12, 12]);
+        }
+      }
+      XLSX.writeFile(wb, `stok-bahan-baku-${stokSub}-${date}.xlsx`);
+      showToast('File Excel (.xlsx) Stok Bahan Baku diunduh.');
+    } catch { showToast('Gagal membuat file Excel — coba lagi.'); }
+  }
+  // Export menu Mesin Injection: entri komponen tanggal terpilih + stok komponen.
+  function downloadInjectionXlsx(date) {
+    try {
+      const wb = XLSX.utils.book_new();
+      sheetFromAoa(wb, 'Injection', injEntriesAoa((injectionEntries || []).filter((e) => e.date === date)), [5, 13, 18, 24, 10, 40, 13, 13, 18, 9]);
+      sheetFromAoa(wb, 'Dus Otomatis', injStockAoa(), [10, 42, 12, 13, 13, 18, 14, 12, 12, 18]);
+      XLSX.writeFile(wb, `produksi-injection-${date}.xlsx`);
+      showToast('File Excel (.xlsx) Mesin Injection diunduh.');
+    } catch { showToast('Gagal membuat file Excel — coba lagi.'); }
+  }
+  // Export Semua (Beranda): satu file rangkuman hasil mesin & produksi.
+  function downloadAllXlsx() {
+    try {
+      const date = todayWIB();
+      const wb = XLSX.utils.book_new();
+      wb.Props = { Title: `Laporan Pabrik Cikupa — ${date}`, Subject: 'Laporan Pabrik PT Meleo Mahkota Abadi', Creator: 'Laporan Pabrik — PT. Meleo Mahkota Abadi', CreatedDate: new Date() };
+      const injToday = (injectionEntries || []).filter((e) => e.date === date);
+      const dusTotal = fgInjItems().reduce((a, it) => a + injSummary(doc, it).dus, 0);
+      const isiKosong = fgInjItems().filter((it) => !injIsiPerDus(it)).length;
+      const sum = [
+        ['RINGKASAN LAPORAN PABRIK CIKUPA'], [fmtDateLong(date)], [],
+        ['Produksi hari ini (entri)', (productionEntries || []).filter((e) => e.date === date).length],
+        ['Mesin Sablon hari ini (entri roll)', (productionEntries || []).filter((e) => e.date === date && e.line === 'sablon').length],
+        ['Mesin Tas hari ini (entri dus)', (productionEntries || []).filter((e) => e.date === date && e.line === 'tas').length],
+        ['Mesin Injection hari ini (entri komponen)', injToday.length],
+        ['Dus Injection terbentuk otomatis (total)', dusTotal],
+        ['Kode Injection isi per dus belum diisi', isiKosong],
+        [],
+        ['SOH Finish Good Sablon', fgSohByCat('fg-sablon')],
+        ['SOH Finish Good Injection', fgSohByCat('fg-injeksi')],
+        ['SOH Finish Good Tas', fgSohByCat('fg-tas')],
+        ['Stok Cikupa (roll)', cikupa.reduce((a, r) => a + parseNumOr0(r.qty), 0)],
+      ];
+      sheetFromAoa(wb, 'Ringkasan', sum, [46, 20]);
+      sheetFromAoa(wb, 'Stok', stokAoa(date), [34, 22, 24, 28, 12, 14, 12, 40]);
+      sheetFromAoa(wb, 'Sablon', prodAoa('sablon', (productionEntries || []).filter((e) => e.line === 'sablon')), [5, 13, 18, 24, 10, 40, 12, 9, 9]);
+      sheetFromAoa(wb, 'Tas', prodAoa('tas', (productionEntries || []).filter((e) => e.line === 'tas')), [5, 13, 18, 24, 10, 40, 12, 9, 9]);
+      const injAoa = injEntriesAoa(injectionEntries || []);
+      injAoa.push([]); injStockAoa().forEach((r) => injAoa.push(r));
+      sheetFromAoa(wb, 'Injection', injAoa, [5, 13, 18, 24, 10, 42, 14, 14, 18, 9]);
+      const hasilAoa = [['HASIL PRODUKSI — FINISH GOOD'], [fmtDateLong(date)], []];
+      ['fg-sablon', 'fg-tas', 'fg-injeksi'].forEach((cat) => { dailyAoa(date, cat).forEach((r) => hasilAoa.push(r)); hasilAoa.push([]); });
+      sheetFromAoa(wb, 'Hasil Produksi', hasilAoa, [5, 10, 46, 8, 12, 12, 12, 12]);
+      const riwayat = [['RIWAYAT PRODUKSI'], [], ['TANGGAL', 'LINI', 'MESIN', 'OPERATOR', 'KODE', 'PRODUK', 'HASIL', 'SATUAN', 'SHIFT']];
+      const all = [
+        ...(productionEntries || []).map((e) => [e.date, LINE_LABEL[e.line] || e.line, e.machine, e.operator, e.code || '', e.product, e.qty, e.unit, e.shift]),
+        ...(injectionEntries || []).map((e) => [e.date, 'Mesin Injection', e.machine, e.operator, e.code || '', e.product, `Tutup ${parseNumOr0(e.tutup)} / Body ${parseNumOr0(e.body)} / Heat ${parseNumOr0(e.heat)}`, 'PCS', e.shift]),
+      ].sort((a, b) => String(a[0] || '').localeCompare(String(b[0] || '')));
+      all.forEach((r) => riwayat.push(r));
+      sheetFromAoa(wb, 'Riwayat', riwayat, [13, 18, 18, 24, 10, 42, 34, 9, 9]);
+      XLSX.writeFile(wb, `laporan-pabrik-cikupa-semua-${date}.xlsx`);
+      showToast('Export Semua diunduh — 7 sheet: Ringkasan, Stok, Sablon, Tas, Injection, Hasil Produksi, Riwayat.');
+    } catch { showToast('Gagal membuat file Excel — coba lagi.'); }
+  }
+
   /* ---------- Beranda ---------- */
   const today = todayWIB();
   const prodToday = (productionEntries || []).filter((e) => e.date === today);
@@ -809,14 +1000,20 @@ export default function Page() {
     const existing = hgEditId ? dailyItems.find((x) => x.id === hgEditId) : null;
     const cat = existing ? existing.category : LINE_FG[hLine];
     const rec = { id: hgEditId || uid(), category: cat, code: hgCode.trim(), name, unit: hgUnit.trim().toUpperCase() || 'DUS' };
+    if (cat === 'fg-injeksi') {
+      const isi = parseNum(hgIsi);
+      rec.isiPerDus = isi !== null && isi > 0 ? isi : 0;
+    } else if (existing && existing.isiPerDus !== undefined) {
+      rec.isiPerDus = existing.isiPerDus;
+    }
     const next = { ...doc, dailyItems: hgEditId ? dailyItems.map((x) => (x.id === hgEditId ? rec : x)) : [...dailyItems, rec] };
     saveDoc(next);
-    setHgCode(''); setHgName(''); setHgUnit('DUS'); setHgEditId(null);
+    setHgCode(''); setHgName(''); setHgUnit('DUS'); setHgIsi(''); setHgEditId(null);
     showToast('Barang tersimpan.');
   }
   function deleteItem(id) {
-    if (!window.confirm('Hapus barang ini dari master laporan? (Data stok hariannya ikut terhapus.)')) return;
-    const next = { ...doc, dailyItems: dailyItems.filter((x) => x.id !== id), dailyStock: { ...dailyStock } };
+    if (!window.confirm('Hapus barang ini dari master laporan? (Data stok hariannya ikut terhapus. Untuk barang Injection, entri komponennya juga ikut terhapus.)')) return;
+    const next = { ...doc, dailyItems: dailyItems.filter((x) => x.id !== id), dailyStock: { ...dailyStock }, injectionEntries: (injectionEntries || []).filter((x) => x.itemId !== id) };
     Object.keys(next.dailyStock).forEach((k) => { if (next.dailyStock[k][id] !== undefined) { const d = { ...next.dailyStock[k] }; delete d[id]; next.dailyStock[k] = d; } });
     saveDoc(next);
   }
@@ -898,7 +1095,7 @@ export default function Page() {
                           style={{ ...S.inputCell, width: 76, padding: '3px 6px', fontSize: 12 }}
                         />
                       </div>
-                      {r.auto > 0 ? <div style={{ fontSize: 11, color: '#6b7280', marginTop: 2 }}>otomatis +{fmtNum(r.auto)} dari produksi</div> : null}
+                      {r.auto > 0 ? <div style={{ fontSize: 11, color: '#6b7280', marginTop: 2 }}>otomatis +{fmtNum(r.auto)} {cat === 'fg-injeksi' ? 'dari dus komponen Injection / produksi' : 'dari produksi'}</div> : null}
                     </td>
                     <td style={S.tdR}>
                       <input
@@ -1080,7 +1277,7 @@ export default function Page() {
     return (
       <div>
         <h1 style={S.h1}>{title}</h1>
-        <p style={S.lead}>Input hasil produksi {line === 'tas' ? 'mesin tas (sablon, potong, packing)' : line === 'sablon' ? 'mesin sablon' : 'mesin injection'} — {fmtDateLong(date)}. Entri dikelompokkan shift Malam dulu, lalu Pagi.</p>
+        <p style={S.lead}>Input hasil produksi {line === 'tas' ? 'mesin tas — operator mencatat langsung dalam dus' : line === 'sablon' ? 'mesin sablon — hasil roll bermotif, lanjut ke Mesin Tas' : 'mesin injection'} — {fmtDateLong(date)}. Entri dikelompokkan shift Malam dulu, lalu Pagi.</p>
         <div style={S.panel}>
           <h3 style={S.h3}>{pEditId[line] ? 'Edit Hasil Produksi' : 'Input Hasil Produksi'}</h3>
           <form onSubmit={(e) => submitProduction(line, e)}>
@@ -1144,7 +1341,7 @@ export default function Page() {
                   setPQty((prev) => ({ ...prev, [line]: '' }));
                 }}>Batal Edit</button>
               ) : null}
-              <button type="button" style={S.btnSec} onClick={() => downloadProdXlsx(line, date)}>Unduh Excel (.xlsx)</button>
+              <button type="button" style={S.btnSec} onClick={() => downloadProdXlsx(line, date)}>Export Excel (.xlsx)</button>
             </div>
           </form>
         </div>
@@ -1187,6 +1384,232 @@ export default function Page() {
           />
           <button type="button" style={S.btnSmall} onClick={() => saveDailyNote(line)}>Simpan Note</button>
           {(dailyNotes || {})[noteKey] && noteDraft[line] !== (dailyNotes || {})[noteKey] ? <span style={{ ...S.hint, marginLeft: 10 }}>Ada perubahan belum tersimpan.</span> : null}
+        </div>
+      </div>
+    );
+  };
+
+  /* ---------- Mesin Injection: komponen tutup/body/heat transfer ---------- */
+  function submitInjection(e) {
+    e.preventDefault();
+    const date = prodDate.injeksi || todayWIB();
+    const machine = pMachine.injeksi.trim();
+    const operator = pOperator.injeksi.trim();
+    const item = fgInjItems().find((it) => it.id === injItemId) || null;
+    const tutup = parseNum(injTutup);
+    const body = parseNum(injBody);
+    const heat = parseNum(injHeat);
+    if (!date) return setInjMsg({ kind: 'err', text: 'Tanggal wajib diisi.' });
+    if (!machine) return setInjMsg({ kind: 'err', text: 'Nama mesin wajib diisi.' });
+    if (!operator) return setInjMsg({ kind: 'err', text: 'Nama operator wajib diisi.' });
+    if (!item) return setInjMsg({ kind: 'err', text: 'Pilih kode barang finish good Injection dulu.' });
+    if ([tutup, body, heat].some((v) => v === null || v < 0)) return setInjMsg({ kind: 'err', text: 'Tutup, body, dan heat transfer wajib diisi angka (boleh 0).' });
+    if (tutup + body + heat <= 0) return setInjMsg({ kind: 'err', text: 'Isi minimal satu komponen lebih dari 0.' });
+    const rec = {
+      id: injEditId || uid(), date, machine, operator,
+      itemId: item.id, code: item.code || '', product: item.name,
+      tutup, body, heat, shift: pShift.injeksi,
+    };
+    const nextEntries = injEditId
+      ? (injectionEntries || []).map((x) => (x.id === injEditId ? rec : x))
+      : [...(injectionEntries || []), rec];
+    saveDoc({ ...doc, injectionEntries: nextEntries });
+    setInjTutup(''); setInjBody(''); setInjHeat(''); setInjEditId(null);
+    const isi = injIsiPerDus(item);
+    setInjMsg({ kind: 'ok', text: isi ? 'Hasil komponen tersimpan — dus terbentuk otomatis dari komponen tersedikit.' : 'Hasil komponen tersimpan. Isi per dus kode ini belum diisi, dus belum terbentuk — isi dulu di Kelola Barang.' });
+  }
+  function editInjection(en) {
+    setInjEditId(en.id);
+    setProdDate((prev) => ({ ...prev, injeksi: en.date }));
+    setPMachine((prev) => ({ ...prev, injeksi: en.machine || '' }));
+    setPOperator((prev) => ({ ...prev, injeksi: en.operator || '' }));
+    setInjItemId(en.itemId || (fgInjItems().find((it) => normCode(it.code) === normCode(en.code)) || {}).id || '');
+    setInjTutup(String(en.tutup ?? ''));
+    setInjBody(String(en.body ?? ''));
+    setInjHeat(String(en.heat ?? ''));
+    setPShift((prev) => ({ ...prev, injeksi: en.shift || 'Pagi' }));
+    setInjMsg({ kind: '', text: '' });
+  }
+  function deleteInjection(id) {
+    if (!window.confirm('Hapus entri komponen Injection ini? Dus otomatis dan sisa komponen akan dihitung ulang.')) return;
+    saveDoc({ ...doc, injectionEntries: (injectionEntries || []).filter((x) => x.id !== id) });
+    if (injEditId === id) { setInjEditId(null); setInjTutup(''); setInjBody(''); setInjHeat(''); }
+  }
+  function setIsiPerDus(item, value) {
+    const isi = parseNum(value);
+    const rec = { ...item, isiPerDus: isi !== null && isi > 0 ? isi : 0 };
+    saveDoc({ ...doc, dailyItems: dailyItems.map((x) => (x.id === item.id ? rec : x)) });
+  }
+
+  const renderInjection = () => {
+    const date = prodDate.injeksi || todayWIB();
+    const items = fgInjItems();
+    const selItem = items.find((it) => it.id === injItemId) || null;
+    const selIsi = selItem ? injIsiPerDus(selItem) : 0;
+    const list = (injectionEntries || [])
+      .filter((e) => e.date === date)
+      .sort((a, b) => (a.shift === b.shift ? 0 : a.shift === 'Malam' ? -1 : 1));
+    const legacy = (productionEntries || []).filter((e) => e.line === 'injeksi' && e.date === date);
+    const q = injSearch.trim().toLowerCase();
+    const stockRows = items
+      .map((it) => ({ it, r: injSummary(doc, it) }))
+      .filter(({ it, r }) => !q || it.name.toLowerCase().includes(q) || String(it.code || '').toLowerCase().includes(q) || r.entries > 0);
+    const noteKey = `injeksi|${date}`;
+    return (
+      <div>
+        <h1 style={S.h1}>Mesin Injection</h1>
+        <p style={S.lead}>Operator mencatat hasil mesin per kode barang berupa tutup, body, dan heat transfer dalam PCS — {fmtDateLong(date)}. Dus finish good terbentuk otomatis dari komponen tersedikit dibagi isi per dus kode itu; sisanya menunggu komponen berikutnya.</p>
+        <div style={S.panel}>
+          <h3 style={S.h3}>{injEditId ? 'Edit Hasil Mesin Injection — Operator' : 'Input Hasil Mesin Injection — Operator'}</h3>
+          <form onSubmit={submitInjection}>
+            <div style={S.grid2}>
+              <div>
+                <label style={S.label} htmlFor="inj-date">Tanggal <span style={S.req}>*</span></label>
+                <input id="inj-date" type="date" style={S.input} value={date} onChange={(e) => setProdField('injeksi', setProdDate, e.target.value)} />
+              </div>
+              <div>
+                <label style={S.label} htmlFor="inj-machine">Mesin <span style={S.req}>*</span></label>
+                <input id="inj-machine" type="text" style={S.input} value={pMachine.injeksi} onChange={(e) => setProdField('injeksi', setPMachine, e.target.value)} placeholder="Ketik nama mesin" />
+              </div>
+            </div>
+            <div style={S.grid2}>
+              <div>
+                <label style={S.label} htmlFor="inj-operator">Nama operator <span style={S.req}>*</span></label>
+                <input id="inj-operator" type="text" style={S.input} value={pOperator.injeksi} onChange={(e) => setProdField('injeksi', setPOperator, e.target.value)} placeholder="Nama operator (boleh lebih dari satu)" />
+              </div>
+              <div>
+                <label style={S.label} htmlFor="inj-item">Kode Barang <span style={S.req}>*</span></label>
+                <select id="inj-item" style={S.select} value={injItemId} onChange={(e) => setInjItemId(e.target.value)}>
+                  <option value="">— Pilih kode barang —</option>
+                  {items.map((it) => <option key={it.id} value={it.id}>{it.code ? `${it.code} — ` : ''}{it.name}</option>)}
+                </select>
+              </div>
+            </div>
+            {selItem && !selIsi ? <div style={S.warnBox}>⚠️ Isi per dus kode {selItem.code || selItem.name} belum diisi — dus belum bisa terbentuk otomatis. Isi dulu angka isi per dus-nya di tabel Stok Komponen di bawah, atau lewat Hasil Produksi → Mesin Injection → Kelola Barang.</div> : null}
+            {selItem && selIsi ? <p style={S.hint}>Isi per dus {selItem.code || selItem.name}: <strong>{fmtNum(selIsi)} pcs</strong>. Dus terbentuk dari komponen tersedikit kumulatif.</p> : null}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0 16px' }}>
+              <div>
+                <label style={S.label} htmlFor="inj-tutup">Tutup (PCS) <span style={S.req}>*</span></label>
+                <input id="inj-tutup" type="text" inputMode="decimal" style={S.input} value={injTutup} onChange={(e) => setInjTutup(e.target.value)} placeholder="Jumlah tutup" />
+              </div>
+              <div>
+                <label style={S.label} htmlFor="inj-body">Body (PCS) <span style={S.req}>*</span></label>
+                <input id="inj-body" type="text" inputMode="decimal" style={S.input} value={injBody} onChange={(e) => setInjBody(e.target.value)} placeholder="Jumlah body" />
+              </div>
+              <div>
+                <label style={S.label} htmlFor="inj-heat">Heat Transfer (PCS) <span style={S.req}>*</span></label>
+                <input id="inj-heat" type="text" inputMode="decimal" style={S.input} value={injHeat} onChange={(e) => setInjHeat(e.target.value)} placeholder="Jumlah heat transfer" />
+              </div>
+            </div>
+            <label style={S.label}>Shift <span style={S.req}>*</span></label>
+            <div style={S.segWrap}>
+              <button type="button" style={S.segBtn(pShift.injeksi === 'Pagi')} onClick={() => setProdField('injeksi', setPShift, 'Pagi')}>Pagi</button>
+              <button type="button" style={S.segBtn(pShift.injeksi === 'Malam')} onClick={() => setProdField('injeksi', setPShift, 'Malam')}>Malam</button>
+            </div>
+            {injMsg.text ? <div style={injMsg.kind === 'err' ? S.err : S.ok}>{injMsg.text}</div> : null}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="submit" style={S.btn}>{injEditId ? 'Simpan Perubahan' : 'Simpan Hasil Mesin Injection'}</button>
+              {injEditId ? <button type="button" style={S.btnSec} onClick={() => { setInjEditId(null); setInjTutup(''); setInjBody(''); setInjHeat(''); }}>Batal Edit</button> : null}
+              <button type="button" style={S.btnSec} onClick={() => downloadInjectionXlsx(date)}>Export Excel (.xlsx)</button>
+            </div>
+          </form>
+        </div>
+
+        <div style={S.panel}>
+          <h3 style={S.h3}>Stok Komponen &amp; Dus Otomatis</h3>
+          <p style={S.hint}>Dus terbentuk otomatis masuk QTY IN Hasil Produksi → Mesin Injection. Isi per dus tiap kode bisa diubah langsung di kolomnya (tekan Enter / pindah kolom untuk menyimpan), atau lewat Kelola Barang di Hasil Produksi. Kode barang baru juga ditambah di sana.</p>
+          <input type="text" value={injSearch} onChange={(e) => setInjSearch(e.target.value)} placeholder="Cari kode / nama barang..." aria-label="Cari kode barang injection" style={{ ...S.input, maxWidth: 340, marginBottom: 12 }} />
+          <div style={S.tableWrap}>
+            <table style={S.table}>
+              <thead>
+                <tr>
+                  <th style={S.th}>Kode</th><th style={S.th}>Nama Barang</th><th style={S.thR}>Isi / Dus</th>
+                  <th style={S.thR}>Sisa Tutup</th><th style={S.thR}>Sisa Body</th><th style={S.thR}>Sisa Heat</th>
+                  <th style={S.thR}>Dus Terbentuk</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stockRows.map(({ it, r }) => (
+                  <tr key={it.id}>
+                    <td style={{ ...S.td, fontFamily: 'ui-monospace, monospace' }}>{it.code || '—'}</td>
+                    <td style={S.td}>{it.name}{r.entries ? '' : <span style={{ color: '#6b7280' }}> (belum ada entri)</span>}</td>
+                    <td style={S.tdR}>
+                      <input
+                        type="text" inputMode="decimal" aria-label={`Isi per dus ${it.name}`}
+                        defaultValue={r.isi ? String(r.isi) : ''} key={`${it.id}-${r.isi}`}
+                        placeholder="belum diisi"
+                        onBlur={(e) => { if (String(r.isi || '') !== e.target.value.trim()) setIsiPerDus(it, e.target.value); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                        style={{ ...S.inputCell, width: 90, background: r.isi ? '#fff' : '#fffbeb' }}
+                      />
+                    </td>
+                    <td style={S.tdR}>{fmtNum(r.sisa.tutup)}</td>
+                    <td style={S.tdR}>{fmtNum(r.sisa.body)}</td>
+                    <td style={S.tdR}>{fmtNum(r.sisa.heat)}</td>
+                    <td style={S.tdNum}>{r.isi ? `${fmtNum(r.dus)} DUS` : '—'}</td>
+                  </tr>
+                ))}
+                {!stockRows.length ? <tr><td colSpan={7} style={{ ...S.td, color: '#6b7280' }}>Tidak ada hasil untuk "{injSearch.trim()}"</td></tr> : null}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style={S.panel}>
+          <h3 style={S.h3}>Entri Komponen {fmtDateLong(date)} — {list.length} entri</h3>
+          <div style={{ marginBottom: 10 }}>
+            <button type="button" style={S.btnSec} onClick={() => setManageInj(!manageInj)}>{manageInj ? 'Tutup Kelola' : 'Kelola (edit/hapus)'}</button>
+          </div>
+          {!list.length ? <div style={S.empty}>Belum ada entri komponen pada tanggal ini.</div> : null}
+          {list.map((e) => (
+            <div key={e.id} style={S.entry}>
+              <div style={S.entryTop}>
+                <span style={S.job}>{e.code ? `${e.code} — ${e.product}` : e.product}</span>
+                <span style={S.qty}>Tutup {fmtNum(e.tutup)} · Body {fmtNum(e.body)} · Heat {fmtNum(e.heat)} PCS</span>
+              </div>
+              <div style={S.entrySub}>
+                <span style={{ ...S.who, marginTop: 0 }}>
+                  <span style={{ ...S.machine, marginTop: 0 }}>Mesin: {e.machine}</span> · {e.operator} — <span style={S.tagShift(e.shift)}>Shift {e.shift}</span>
+                </span>
+                {manageInj ? (
+                  <span style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
+                    <button type="button" style={S.btnMini} onClick={() => editInjection(e)}>Edit</button>
+                    <button type="button" style={S.btnMiniDanger} onClick={() => deleteInjection(e.id)}>Hapus</button>
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          ))}
+          {legacy.length ? (
+            <div style={{ marginTop: 14 }}>
+              <h4 style={S.secttl}>Entri Lama (sebelum alur komponen) — {legacy.length} entri</h4>
+              <p style={S.hint}>Entri hasil Injection cara lama pada tanggal ini tetap dihitung ke Hasil Produksi seperti sebelumnya.</p>
+              {legacy.map((e) => (
+                <div key={e.id} style={S.entry}>
+                  <div style={S.entryTop}>
+                    <span style={S.job}>{e.code ? `${e.code} — ${e.product}` : e.product}</span>
+                    <span style={S.qty}>{fmtNum(e.qty)} {e.unit}</span>
+                  </div>
+                  <div style={S.entrySub}>
+                    <span style={{ ...S.who, marginTop: 0 }}><span style={{ ...S.machine, marginTop: 0 }}>Mesin: {e.machine}</span> · {e.operator} — <span style={S.tagShift(e.shift)}>Shift {e.shift}</span></span>
+                    {manageInj ? (
+                      <span style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
+                        <button type="button" style={S.btnMiniDanger} onClick={() => deleteProduction(e.id)}>Hapus</button>
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        <div style={S.panel}>
+          <h3 style={S.h3}>Note Harian — {fmtDateLong(date)}</h3>
+          <p style={S.hint}>Catatan bebas untuk tanggal ini (mis. sortir, handle, kebersihan, setting mesin).</p>
+          <textarea style={S.textarea} value={noteDraft.injeksi} onChange={(e) => setNoteDraft((prev) => ({ ...prev, injeksi: e.target.value }))} placeholder="Tulis note harian di sini…" />
+          <button type="button" style={S.btnSmall} onClick={() => saveDailyNote('injeksi')}>Simpan Note</button>
+          {(dailyNotes || {})[noteKey] && noteDraft.injeksi !== (dailyNotes || {})[noteKey] ? <span style={{ ...S.hint, marginLeft: 10 }}>Ada perubahan belum tersimpan.</span> : null}
         </div>
       </div>
     );
@@ -1250,8 +1673,8 @@ export default function Page() {
                 </div>
                 <div style={S.statCard}>
                   <div style={S.statLabel}>Mesin Injection Hari Ini</div>
-                  <div style={S.statVal}>{prodTodayInj.length}</div>
-                  <div style={S.statSub}>entri · Malam {prodShift(prodTodayInj, 'Malam')} · Pagi {prodShift(prodTodayInj, 'Pagi')}</div>
+                  <div style={S.statVal}>{prodTodayInj.length + (injectionEntries || []).filter((e) => e.date === today).length}</div>
+                  <div style={S.statSub}>entri komponen {(injectionEntries || []).filter((e) => e.date === today).length} · dus otomatis total {fmtNum(fgInjItems().reduce((a, it) => a + injSummary(doc, it).dus, 0))} DUS</div>
                 </div>
                 <div style={S.statCard}>
                   <div style={S.statLabel}>Total SOH Finish Good</div>
@@ -1263,6 +1686,11 @@ export default function Page() {
                   <div style={S.statVal}>{fmtNum(cikupaTotal)}</div>
                   <div style={S.statSub}>roll spunbond · {cikupa.length} baris</div>
                 </div>
+              </div>
+              <div style={S.panel}>
+                <h3 style={S.h3}>Export Excel</h3>
+                <p style={S.hint}>Satu file rangkuman hasil mesin dan produksi: Ringkasan, Stok, Sablon, Tas, Injection, Hasil Produksi, dan Riwayat. Tiap menu juga punya tombol Export Excel sendiri.</p>
+                <button type="button" style={{ ...S.btn, fontSize: 16, padding: '12px 22px' }} onClick={downloadAllXlsx}>Export Semua (.xlsx)</button>
               </div>
               <div style={S.panel}>
                 <h3 style={S.h3}>Sisa Bahan Baku</h3>
@@ -1306,7 +1734,7 @@ export default function Page() {
                     <input id="sdate" type="date" style={{ ...S.input, width: 180, marginBottom: 0 }} value={sDate || today} onChange={(e) => setSDate(e.target.value)} />
                     <button type="button" style={S.btnSec} onClick={() => downloadDailyTxt(sDate || today, stokSub)}>Unduh .txt</button>
                     <button type="button" style={S.btnSec} onClick={() => downloadDailyCsv(sDate || today, stokSub)}>Unduh CSV</button>
-                    <button type="button" style={S.btnSec} onClick={() => downloadDailyXlsx(sDate || today, stokSub)}>Unduh Excel (.xlsx)</button>
+                    <button type="button" style={S.btnSec} onClick={() => downloadStokXlsx()}>Export Excel (.xlsx)</button>
                   </div>
                   <input type="text" value={stokSearch} onChange={(e) => setStokSearch(e.target.value)} placeholder="Cari nama barang..." aria-label="Cari nama barang" style={{ ...S.input, maxWidth: 340, marginBottom: 12 }} />
                   {renderDailyTable(sDate || today, stokSub, stokSearch)}
@@ -1450,7 +1878,7 @@ export default function Page() {
                           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                             <button type="submit" style={S.btn}>{mEditId ? 'Simpan Perubahan' : 'Tambah Mutasi'}</button>
                             {mEditId ? <button type="button" style={S.btnSec} onClick={() => { setMEditId(null); setMDate(''); setMNote(''); setMQty(''); setMNight(false); setMType('KB'); }}>Batal Edit</button> : null}
-                            <button type="button" style={S.btnSec} onClick={() => downloadCardXlsx(cardMat)}>Unduh Excel (.xlsx)</button>
+                            <button type="button" style={S.btnSec} onClick={() => downloadCardXlsx(cardMat)}>Export Excel Kartu Stok (.xlsx)</button>
                           </div>
                         </form>
                         <h4 style={S.secttl}>Riwayat Mutasi</h4>
@@ -1492,6 +1920,7 @@ export default function Page() {
                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
                       <label style={{ ...S.label, marginBottom: 0 }} htmlFor="sdate-mat">Tanggal</label>
                       <input id="sdate-mat" type="date" style={{ ...S.input, width: 180, marginBottom: 0 }} value={sDate || today} onChange={(e) => setSDate(e.target.value)} />
+                      <button type="button" style={S.btnSec} onClick={() => downloadStokXlsx()}>Export Excel (.xlsx)</button>
                     </div>
                     {renderMatDailyTable(sDate || today, stokSub)}
                   </div>
@@ -1571,16 +2000,16 @@ export default function Page() {
 
           {tab === 'sablon' && renderProduction('sablon')}
           {tab === 'tas' && renderProduction('tas')}
-          {tab === 'injeksi' && renderProduction('injeksi')}
+          {tab === 'injeksi' && renderInjection()}
 
           {tab === 'hasil' && (
             <div>
               <h1 style={S.h1}>Hasil Produksi</h1>
               <p style={S.lead}>Laporan stok finish good — format sama seperti laporan stok harian (BEGIN / QTY IN / QTY OUT / SOH).</p>
               <div style={S.segWrap}>
-                <button type="button" style={S.segBtn(hLine === 'sablon')} onClick={() => { setHLine('sablon'); setHasilSearch(''); setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit('DUS'); }}>Mesin Sablon</button>
-                <button type="button" style={S.segBtn(hLine === 'tas')} onClick={() => { setHLine('tas'); setHasilSearch(''); setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit('DUS'); }}>Mesin Tas</button>
-                <button type="button" style={S.segBtn(hLine === 'injeksi')} onClick={() => { setHLine('injeksi'); setHasilSearch(''); setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit('DUS'); }}>Mesin Injection</button>
+                <button type="button" style={S.segBtn(hLine === 'sablon')} onClick={() => { setHLine('sablon'); setHasilSearch(''); setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit('DUS'); setHgIsi(''); }}>Mesin Sablon</button>
+                <button type="button" style={S.segBtn(hLine === 'tas')} onClick={() => { setHLine('tas'); setHasilSearch(''); setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit('DUS'); setHgIsi(''); }}>Mesin Tas</button>
+                <button type="button" style={S.segBtn(hLine === 'injeksi')} onClick={() => { setHLine('injeksi'); setHasilSearch(''); setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit('DUS'); setHgIsi(''); }}>Mesin Injection</button>
               </div>
               <div style={S.panel}>
                 <h3 style={S.h3}>{CATEGORIES[LINE_FG[hLine]].title} — {fmtDateLong(hDate || today)}</h3>
@@ -1589,7 +2018,7 @@ export default function Page() {
                   <input id="hdate" type="date" style={{ ...S.input, width: 180, marginBottom: 0 }} value={hDate || today} onChange={(e) => setHDate(e.target.value)} />
                   <button type="button" style={S.btnSec} onClick={() => downloadDailyTxt(hDate || today, LINE_FG[hLine])}>Unduh .txt</button>
                   <button type="button" style={S.btnSec} onClick={() => downloadDailyCsv(hDate || today, LINE_FG[hLine])}>Unduh CSV</button>
-                  <button type="button" style={S.btnSec} onClick={() => downloadDailyXlsx(hDate || today, LINE_FG[hLine])}>Unduh Excel (.xlsx)</button>
+                  <button type="button" style={S.btnSec} onClick={() => downloadDailyXlsx(hDate || today, LINE_FG[hLine])}>Export Excel (.xlsx)</button>
                 </div>
                 <input type="text" value={hasilSearch} onChange={(e) => setHasilSearch(e.target.value)} placeholder="Cari nama barang..." aria-label="Cari nama barang" style={{ ...S.input, maxWidth: 340, marginBottom: 12 }} />
                 {renderDailyTable(hDate || today, LINE_FG[hLine], hasilSearch)}
@@ -1611,17 +2040,24 @@ export default function Page() {
                       </div>
                       <label style={S.label}>Nama Barang <span style={S.req}>*</span></label>
                       <input type="text" style={S.input} value={hgName} onChange={(e) => setHgName(e.target.value)} placeholder="Nama barang" />
+                      {hLine === 'injeksi' ? (
+                        <div>
+                          <label style={S.label}>Isi per Dus (pcs)</label>
+                          <input type="text" inputMode="decimal" style={S.input} value={hgIsi} onChange={(e) => setHgIsi(e.target.value)} placeholder="Contoh: 200 — kosongkan bila belum tahu" />
+                          <p style={S.fieldHint}>Dus finish good terbentuk otomatis dari komponen tutup/body/heat transfer tersedikit dibagi isi per dus ini. Berbeda-beda tiap kode barang.</p>
+                        </div>
+                      ) : null}
                       <div style={{ display: 'flex', gap: 8 }}>
                         <button type="submit" style={S.btnSmall}>{hgEditId ? 'Simpan Perubahan' : 'Tambah Barang'}</button>
-                        {hgEditId ? <button type="button" style={S.btnSec} onClick={() => { setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit('DUS'); }}>Batal</button> : null}
+                        {hgEditId ? <button type="button" style={S.btnSec} onClick={() => { setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit('DUS'); setHgIsi(''); }}>Batal</button> : null}
                       </div>
                     </form>
                     <div style={{ marginTop: 12 }}>
                       {dailyItems.filter((it) => it.category === LINE_FG[hLine]).map((it) => (
                         <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '6px 0', borderBottom: '1px solid #f3f4f6', fontSize: 14 }}>
-                          <span>{it.code ? `${it.code} — ` : ''}{it.name} ({it.unit})</span>
+                          <span>{it.code ? `${it.code} — ` : ''}{it.name} ({it.unit}){it.category === 'fg-injeksi' ? (injIsiPerDus(it) ? ` · isi ${fmtNum(injIsiPerDus(it))} pcs/dus` : ' · isi per dus belum diisi') : ''}</span>
                           <span style={{ display: 'flex', gap: 6 }}>
-                            <button type="button" style={S.btnSec} onClick={() => { setHgEditId(it.id); setHgCode(it.code || ''); setHgName(it.name); setHgUnit(it.unit); }}>Edit</button>
+                            <button type="button" style={S.btnSec} onClick={() => { setHgEditId(it.id); setHgCode(it.code || ''); setHgName(it.name); setHgUnit(it.unit); setHgIsi(injIsiPerDus(it) ? String(injIsiPerDus(it)) : ''); }}>Edit</button>
                             <button type="button" style={S.btnDanger} onClick={() => deleteItem(it.id)}>Hapus</button>
                           </span>
                         </div>
