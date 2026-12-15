@@ -162,7 +162,19 @@ const STOK_GROUPS = [
 ];
 const stokCat = (group, line) => `${group}-${line}`;
 const PROD_UNITS = ['PCS', 'ROLL', 'DUS', 'BALL'];
-const CIKUPA_NOTE = 'STOCK BAHAN MCD PINK, DAN REDDOG BELUM DI KURANGI PEMAKAIAN SHIF INI';
+// Kartu stok Bahan Baku Mesin Tas: dua pilihan menu, Spunbond dan Tali.
+const TAS_JENIS = [
+  { id: 'spunbond', label: 'Spunbond' },
+  { id: 'tali', label: 'Tali' },
+];
+// Jenis material Tas: penanda `jenis` tersimpan bila ada; material lama dipilah
+// otomatis menurut namanya (TALI... -> tali, selebihnya spunbond).
+function materialJenis(m) {
+  if (!m || m.line !== 'tas') return '';
+  if (m.jenis === 'spunbond' || m.jenis === 'tali') return m.jenis;
+  return normName(m.name).startsWith('TALI') ? 'tali' : 'spunbond';
+}
+const jenisLabel = (j) => (j === 'tali' ? 'Tali' : j === 'spunbond' ? 'Spunbond' : '');
 
 function emptyDocState() {
   return { materials: [], dailyItems: [], cikupa: [], stockEntries: [], dailyStock: {}, productionEntries: [], injectionEntries: [], injectionPcsEntries: [], packingEntries: [], dailyNotes: {} };
@@ -411,7 +423,7 @@ export default function Page() {
   const [cardMatId, setCardMatId] = useState('');
   const [manageMat, setManageMat] = useState(false);
   const [manageItemsCat, setManageItemsCat] = useState(''); // kategori pasta/pigmen yang sedang dikelola
-  const [manageCikupa, setManageCikupa] = useState(false);
+  const [tasJenis, setTasJenis] = useState('spunbond'); // pilihan kartu stok Tas: Spunbond / Tali
   // Toggle "Kelola Mutasi (edit/hapus)" riwayat mutasi kartu material (per lini, default tertutup)
   const [manageMut, setManageMut] = useState({ tas: false, injeksi: false });
   // Form mutasi kartu stok
@@ -425,6 +437,7 @@ export default function Page() {
   // Form master material
   const [matName, setMatName] = useState('');
   const [matLine, setMatLine] = useState('tas');
+  const [matJenis, setMatJenis] = useState('spunbond');
   const [matSupplier, setMatSupplier] = useState('');
   const [matSpec, setMatSpec] = useState('');
   const [matUnit, setMatUnit] = useState('ROLL');
@@ -434,13 +447,6 @@ export default function Page() {
   const [itName, setItName] = useState('');
   const [itUnit, setItUnit] = useState('DUS');
   const [itEditId, setItEditId] = useState(null);
-  // Form master Cikupa
-  const [ckName, setCkName] = useState('');
-  const [ckSupplier, setCkSupplier] = useState('');
-  const [ckSpec, setCkSpec] = useState('');
-  const [ckQty, setCkQty] = useState('');
-  const [ckNote, setCkNote] = useState('');
-  const [ckEditId, setCkEditId] = useState(null);
 
   // Produksi (per lini)
   const [prodDate, setProdDate] = useState({ sablon: '', tas: '', injeksi: '' });
@@ -549,10 +555,10 @@ export default function Page() {
     if (loading) return;
     const line = stokSub === 'tas' || stokSub === 'injeksi' ? stokSub : null;
     if (!line) return;
-    const list = doc.materials.filter((m) => m.line === line);
+    const list = doc.materials.filter((m) => m.line === line && (line !== 'tas' || materialJenis(m) === tasJenis));
     if (list.length && !list.some((m) => m.id === cardMatId)) setCardMatId(list[0].id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, stokSub, doc.materials]);
+  }, [loading, stokSub, tasJenis, doc.materials]);
 
   // Draf note harian mengikuti tanggal/lini yang tampil.
   useEffect(() => {
@@ -789,7 +795,7 @@ export default function Page() {
       const rows = cardRows(doc, material.id);
       const wb = XLSX.utils.book_new();
       wb.Props = { Title: `Kartu Stok ${material.name}`, Subject: 'Laporan Pabrik PT Meleo Mahkota Abadi', Creator: 'Laporan Pabrik — PT. Meleo Mahkota Abadi', CreatedDate: new Date() };
-      const aoa = [[`KARTU STOK — ${material.name}`], [`Supplier: ${material.supplier}`], [`Berat / Ukuran: ${material.spec}`], [`Satuan: ${material.unit}`], [`Sisa terakhir: ${fmtNum(cardBalance(doc, material.id))} ${material.unit}`], [], ['NO', 'TANGGAL', 'KETERANGAN', 'MASUK', 'KELUAR', 'SISA']];
+      const aoa = [[`KARTU STOK — ${material.name}`], ...(material.line === 'tas' ? [[`Jenis: ${jenisLabel(materialJenis(material))}`]] : []), [`Supplier: ${material.supplier}`], [`Berat / Ukuran: ${material.spec}`], [`Satuan: ${material.unit}`], [`Sisa terakhir: ${fmtNum(cardBalance(doc, material.id))} ${material.unit}`], [], ['NO', 'TANGGAL', 'KETERANGAN', 'MASUK', 'KELUAR', 'SISA']];
       rows.forEach((e, i) => aoa.push([i + 1, e.date || '', e.note || '', e.type === 'KB' ? '' : parseNumOr0(e.masuk), e.type === 'KB' ? parseNumOr0(e.keluar) : '', e.sisa]));
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       ws['!cols'] = [{ wch: 5 }, { wch: 13 }, { wch: 48 }, { wch: 12 }, { wch: 12 }, { wch: 12 }];
@@ -875,13 +881,8 @@ export default function Page() {
         aoa.push([]);
         dailyAoa(date, stokCat(g.key, sub.id)).forEach((r) => aoa.push(r));
       });
-      aoa.push([], [`SISA BAHAN BAKU ${sub.id === 'tas' ? 'MESIN TAS' : 'MESIN INJECTION'} (KARTU STOK)`], ['MATERIAL', 'SUPPLIER', 'UKURAN', 'SATUAN', 'SISA']);
-      materials.filter((m) => m.line === sub.id).forEach((m) => aoa.push([m.name, m.supplier || '', m.spec || '', m.unit, cardBalance(doc, m.id)]));
-      if (sub.id === 'tas') {
-        aoa.push([]); aoa.push(['STOK BAHAN SPUNBOND DI CIKUPA'], ['WARNA BAHAN', 'NAMA PT', 'UKURAN', 'JUMLAH ROLL', 'KETERANGAN']);
-        cikupa.forEach((r) => aoa.push([r.name, r.supplier || '', r.spec || '', r.qty, r.note || '']));
-        aoa.push(['TOTAL ROLL CIKUPA', '', '', cikupa.reduce((a, r) => a + parseNumOr0(r.qty), 0), '']);
-      }
+      aoa.push([], [`SISA BAHAN BAKU ${sub.id === 'tas' ? 'MESIN TAS' : 'MESIN INJECTION'} (KARTU STOK)`], ['MATERIAL', 'JENIS', 'SUPPLIER', 'BERAT / UKURAN', 'SATUAN', 'SISA']);
+      materials.filter((m) => m.line === sub.id).forEach((m) => aoa.push([m.name, jenisLabel(materialJenis(m)), m.supplier || '', m.spec || '', m.unit, cardBalance(doc, m.id)]));
     });
     return aoa;
   }
@@ -897,12 +898,8 @@ export default function Page() {
         aoa.push([]);
         dailyAoa(date, stokCat(g.key, stokSub)).forEach((r) => aoa.push(r));
       });
-      aoa.push([], [`LAPORAN HARIAN BAHAN BAKU ${lineLabel}`], ['NO', 'MATERIAL', 'SATUAN', 'BEGIN', 'QTY IN', 'QTY OUT', 'SOH', 'KETERANGAN']);
-      materials.filter((m) => m.line === stokSub).forEach((m, i) => { const r = matDailyRow(doc, m.id, date); aoa.push([i + 1, m.name, m.unit, r.begin, r.in, r.out, r.soh, r.ket]); });
-      if (stokSub === 'tas') {
-        aoa.push([]); aoa.push(['STOK BAHAN SPUNBOND DI CIKUPA'], ['WARNA BAHAN', 'NAMA PT', 'UKURAN', 'JUMLAH ROLL', 'KETERANGAN']);
-        cikupa.forEach((r) => aoa.push([r.name, r.supplier || '', r.spec || '', r.qty, r.note || '']));
-      }
+      aoa.push([], [`LAPORAN HARIAN BAHAN BAKU ${lineLabel}`], ['NO', 'MATERIAL', 'JENIS', 'SATUAN', 'BEGIN', 'QTY IN', 'QTY OUT', 'SOH', 'KETERANGAN']);
+      materials.filter((m) => m.line === stokSub).forEach((m, i) => { const r = matDailyRow(doc, m.id, date); aoa.push([i + 1, m.name, jenisLabel(materialJenis(m)), m.unit, r.begin, r.in, r.out, r.soh, r.ket]); });
       sheetFromAoa(wb, 'Stok Bahan Baku', aoa, [5, 40, 10, 12, 12, 12, 12, 40]);
       if (cardMat && cardMat.line === stokSub) {
         const rows = cardRows(doc, cardMat.id);
@@ -951,7 +948,6 @@ export default function Page() {
         ['SOH Finish Good Sablon', fgSohByCat('fg-sablon')],
         ['SOH Finish Good Injection', fgSohByCat('fg-injeksi')],
         ['SOH Finish Good Tas', fgSohByCat('fg-tas')],
-        ['Stok Cikupa (roll)', cikupa.reduce((a, r) => a + parseNumOr0(r.qty), 0)],
       ];
       sheetFromAoa(wb, 'Ringkasan', sum, [46, 20]);
       sheetFromAoa(wb, 'Stok', stokAoa(date), [34, 22, 24, 28, 12, 14, 12, 40]);
@@ -989,19 +985,14 @@ export default function Page() {
     return sum + dailyItems.filter((it) => it.category === cat).reduce((a, it) => a + sohOf(doc, today, cat, it.id), 0);
   }, 0);
   const fgSohByCat = (cat) => dailyItems.filter((it) => it.category === cat).reduce((a, it) => a + sohOf(doc, today, cat, it.id), 0);
-  const cikupaTotal = (cikupa || []).reduce((a, r) => a + parseNumOr0(r.qty), 0);
 
   /* ---------- Stok Bahan Baku ---------- */
-  const cardMaterials = materials.filter((m) => m.line === stokSub);
+  const cardMaterials = materials.filter((m) => m.line === stokSub && (stokSub !== 'tas' || materialJenis(m) === tasJenis));
   const stokQ = stokSearch.trim().toLowerCase();
   const cardMaterialsShown = stokQ
     ? cardMaterials.filter((m) => [m.name, m.supplier, m.spec].some((f) => String(f || '').toLowerCase().includes(stokQ)))
     : cardMaterials;
-  const cikupaShown = stokSub === 'tas' && stokQ
-    ? cikupa.filter((r) => [r.name, r.supplier, r.spec, r.note].some((f) => String(f || '').toLowerCase().includes(stokQ)))
-    : cikupa;
-  const cikupaShownTotal = cikupaShown.reduce((a, r) => a + parseNumOr0(r.qty), 0);
-  const cardMat = materials.find((m) => m.id === cardMatId) || cardMaterials[0] || null;
+  const cardMat = cardMaterials.find((m) => m.id === cardMatId) || cardMaterials[0] || null;
   const cardEntries = cardMat ? cardRows(doc, cardMat.id) : [];
   const tasMaterials = materials.filter((m) => m.line === 'tas');
 
@@ -1047,9 +1038,12 @@ export default function Page() {
     const name = matName.trim().toUpperCase();
     if (!name) return showToast('Nama material wajib diisi.');
     const rec = { id: matEditId || uid(), line: matLine, name, supplier: matSupplier.trim(), spec: matSpec.trim(), unit: matUnit.trim().toUpperCase() || 'ROLL' };
+    if (matLine === 'tas') rec.jenis = matJenis === 'tali' ? 'tali' : 'spunbond';
     const next = { ...doc, materials: matEditId ? materials.map((m) => (m.id === matEditId ? rec : m)) : [...materials, rec] };
     saveDoc(next);
-    setMatName(''); setMatSupplier(''); setMatSpec(''); setMatUnit('ROLL'); setMatEditId(null);
+    if (matLine === 'tas') setTasJenis(rec.jenis);
+    setCardMatId(rec.id);
+    setMatName(''); setMatSupplier(''); setMatSpec(''); setMatUnit('ROLL'); setMatEditId(null); setMatJenis(matLine === 'tas' ? rec.jenis : 'spunbond');
     showToast(matEditId ? 'Material diubah.' : 'Material ditambah.');
   }
   function deleteMaterial(id) {
@@ -1093,28 +1087,6 @@ export default function Page() {
     Object.keys(next.dailyStock).forEach((k) => { if (next.dailyStock[k][id] !== undefined) { const d = { ...next.dailyStock[k] }; delete d[id]; next.dailyStock[k] = d; } });
     saveDoc(next);
   }
-  function submitCikupa(e) {
-    e.preventDefault();
-    const name = ckName.trim().toUpperCase();
-    const qty = parseNum(ckQty);
-    if (!name) return showToast('Warna bahan wajib diisi.');
-    if (qty === null || qty < 0) return showToast('Jumlah roll wajib angka.');
-    const rec = { name, supplier: ckSupplier.trim(), spec: ckSpec.trim(), qty, note: ckNote.trim() };
-    let nextCikupa;
-    if (ckEditId !== null && ckEditId !== undefined) {
-      nextCikupa = cikupa.map((r, i) => (i === ckEditId ? rec : r));
-    } else {
-      nextCikupa = [...cikupa, rec];
-    }
-    saveDoc({ ...doc, cikupa: nextCikupa });
-    setCkName(''); setCkSupplier(''); setCkSpec(''); setCkQty(''); setCkNote(''); setCkEditId(null);
-    showToast('Baris Cikupa tersimpan.');
-  }
-  function deleteCikupa(i) {
-    if (!window.confirm('Hapus baris Cikupa ini?')) return;
-    saveDoc({ ...doc, cikupa: cikupa.filter((_, j) => j !== i) });
-  }
-
   const renderDailyTable = (date, cat, query = '') => {
     const d = dailyReportData(date, cat);
     const q = String(query || '').trim().toLowerCase();
@@ -1260,8 +1232,8 @@ export default function Page() {
   // Tabel laporan harian bahan baku (turunan mutasi kartu stok, read-only).
   const renderMatDailyTable = (date, line) => {
     const q = stokSearch.trim().toLowerCase();
-    const list = materials.filter((m) => m.line === line);
-    if (!list.length) return <div style={S.empty}>Belum ada material untuk lini ini.</div>;
+    const list = materials.filter((m) => m.line === line && (line !== 'tas' || materialJenis(m) === tasJenis));
+    if (!list.length) return <div style={S.empty}>Belum ada material {line === 'tas' ? jenisLabel(tasJenis) : ''} untuk lini ini — tambah lewat Kelola Material.</div>;
     const shown = q
       ? list.filter((m) => [m.name, m.supplier, m.spec].some((f) => String(f || '').toLowerCase().includes(q)))
       : list;
@@ -2235,11 +2207,6 @@ export default function Page() {
                   <div style={S.statVal}>{fmtNum(fgSohToday)}</div>
                   <div style={S.statSub}>Sablon {fmtNum(fgSohByCat('fg-sablon'))} · Injeksi {fmtNum(fgSohByCat('fg-injeksi'))} · Tas {fmtNum(fgSohByCat('fg-tas'))}</div>
                 </div>
-                <div style={S.statCard}>
-                  <div style={S.statLabel}>Stok Cikupa</div>
-                  <div style={S.statVal}>{fmtNum(cikupaTotal)}</div>
-                  <div style={S.statSub}>roll spunbond · {cikupa.length} baris</div>
-                </div>
               </div>
               <div style={S.panel}>
                 <h3 style={S.h3}>Export Excel</h3>
@@ -2251,7 +2218,7 @@ export default function Page() {
                 {!materials.length ? <div style={S.empty}>Belum ada material.</div> : null}
                 {materials.map((m) => (
                   <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '8px 0', borderBottom: '1px solid #f3f4f6', fontSize: 14 }}>
-                    <span><strong>{m.name}</strong> <span style={{ color: '#6b7280' }}>({m.line === 'tas' ? 'Mesin Tas' : 'Mesin Injection'} · {m.spec})</span></span>
+                    <span><strong>{m.name}</strong> <span style={{ color: '#6b7280' }}>({m.line === 'tas' ? `Mesin Tas · ${jenisLabel(materialJenis(m))}` : 'Mesin Injection'} · {m.spec})</span></span>
                     <span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700, whiteSpace: 'nowrap' }}>{fmtNum(cardBalance(doc, m.id))} {m.unit}</span>
                   </div>
                 ))}
@@ -2293,59 +2260,92 @@ export default function Page() {
                 <div>
                   <div style={S.panel}>
                     <h3 style={S.h3}>Bahan Baku — {stokSub === 'tas' ? 'Mesin Tas' : 'Mesin Injection'} (Kartu Stok)</h3>
-                    <label style={S.label}>Pilih Material</label>
+                    {stokSub === 'tas' && (
+                      <div>
+                        <label style={S.label}>Jenis Material</label>
+                        <div style={S.segWrap}>
+                          {TAS_JENIS.map((j) => (
+                            <button key={j.id} type="button" style={S.segBtn(tasJenis === j.id)} onClick={() => { setTasJenis(j.id); setMatJenis(j.id); }}>{j.label}</button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <label style={S.label}>Pilih Material{stokSub === 'tas' ? ` — ${jenisLabel(tasJenis)}` : ''}</label>
                     <div style={S.segWrap}>
                       {cardMaterialsShown.map((m) => (
-                        <button key={m.id} type="button" style={S.segBtn(cardMatId === m.id)} onClick={() => setCardMatId(m.id)}>{m.name}</button>
+                        <button key={m.id} type="button" style={S.segBtn(cardMat && cardMat.id === m.id)} onClick={() => setCardMatId(m.id)}>{m.name}</button>
                       ))}
-                      {!cardMaterials.length ? <span style={S.empty}>Belum ada material untuk lini ini.</span> : (!cardMaterialsShown.length ? <span style={S.empty}>Tidak ada hasil untuk "{stokSearch.trim()}"</span> : null)}
+                      {!cardMaterials.length ? <span style={S.empty}>Belum ada material{stokSub === 'tas' ? ` ${jenisLabel(tasJenis)}` : ''} — tambah lewat Kelola Material di bawah.</span> : (!cardMaterialsShown.length ? <span style={S.empty}>Tidak ada hasil untuk "{stokSearch.trim()}"</span> : null)}
                     </div>
                     <div style={{ marginBottom: 14 }}>
-                      <button type="button" style={S.btnSec} onClick={() => { if (!manageMat) setMatLine(stokSub); setManageMat(!manageMat); }}>{manageMat ? 'Tutup Kelola Material' : 'Kelola Material (tambah / ubah / hapus)'}</button>
+                      <button type="button" style={S.btn} onClick={() => { if (!manageMat) { setMatLine(stokSub); setMatJenis(tasJenis); } setManageMat(!manageMat); }}>{manageMat ? 'Tutup Kelola Material' : (stokSub === 'tas' ? 'Kelola Material Spunbond / Tali (tambah / ubah / hapus)' : 'Kelola Material (tambah / ubah / hapus)')}</button>
+                      <p style={S.hint}>Satu pintu untuk menambah, mengubah, dan menghapus material{stokSub === 'tas' ? ' spunbond dan tali' : ''}.</p>
                     </div>
                     {manageMat && (
-                      <div style={{ marginTop: 14, borderTop: '1px solid #e5e7eb', paddingTop: 14 }}>
+                      <div style={{ marginTop: 14, marginBottom: 14, border: '1px solid #e5e7eb', borderRadius: 10, padding: 14, background: '#f9fafb' }}>
+                        {stokSub === 'tas' && (
+                          <div>
+                            <div style={S.segWrap}>
+                              {TAS_JENIS.map((j) => (
+                                <button key={j.id} type="button" style={S.segBtn(tasJenis === j.id)} onClick={() => { setTasJenis(j.id); setMatJenis(j.id); setMatEditId(null); setMatName(''); setMatSupplier(''); setMatSpec(''); setMatUnit('ROLL'); }}>{j.label}</button>
+                              ))}
+                            </div>
+                            <p style={S.hint}>Mengelola material {jenisLabel(tasJenis)} — daftar di bawah hanya material {jenisLabel(tasJenis)}.</p>
+                          </div>
+                        )}
                         <form onSubmit={submitMaterial}>
                           <div style={S.grid2}>
                             <div>
                               <label style={S.label}>Nama Material <span style={S.req}>*</span></label>
-                              <input type="text" style={S.input} value={matName} onChange={(e) => setMatName(e.target.value)} placeholder="Nama material" />
+                              <input type="text" style={S.input} value={matName} onChange={(e) => setMatName(e.target.value)} placeholder={stokSub === 'tas' ? `Nama material ${jenisLabel(tasJenis).toLowerCase()}` : 'Nama material'} />
                             </div>
-                            <div>
-                              <label style={S.label}>Lini</label>
-                              <select style={S.select} value={matLine} onChange={(e) => setMatLine(e.target.value)}>
-                                <option value="tas">Mesin Tas</option>
-                                <option value="injeksi">Mesin Injection</option>
-                              </select>
-                            </div>
+                            {matLine === 'tas' ? (
+                              <div>
+                                <label style={S.label}>Jenis</label>
+                                <select style={S.select} value={matJenis} onChange={(e) => { setMatJenis(e.target.value); setTasJenis(e.target.value); }}>
+                                  <option value="spunbond">Spunbond</option>
+                                  <option value="tali">Tali</option>
+                                </select>
+                              </div>
+                            ) : (
+                              <div>
+                                <label style={S.label}>Berat / Ukuran</label>
+                                <input type="text" style={S.input} value={matSpec} onChange={(e) => setMatSpec(e.target.value)} placeholder="@25 KG" />
+                              </div>
+                            )}
                           </div>
                           <div style={S.grid2}>
+                            {matLine === 'tas' ? (
+                              <div>
+                                <label style={S.label}>Berat / Ukuran</label>
+                                <input type="text" style={S.input} value={matSpec} onChange={(e) => setMatSpec(e.target.value)} placeholder="78 GSM 66 CM 1000 M" />
+                              </div>
+                            ) : null}
+                            <div>
+                              <label style={S.label}>Satuan</label>
+                              <input type="text" style={S.input} value={matUnit} onChange={(e) => setMatUnit(e.target.value)} placeholder={matLine === 'tas' ? 'ROLL' : 'ZAK'} />
+                            </div>
                             <div>
                               <label style={S.label}>Supplier</label>
                               <input type="text" style={S.input} value={matSupplier} onChange={(e) => setMatSupplier(e.target.value)} placeholder="Nama supplier" />
                             </div>
-                            <div>
-                              <label style={S.label}>Berat / Ukuran</label>
-                              <input type="text" style={S.input} value={matSpec} onChange={(e) => setMatSpec(e.target.value)} placeholder="@25 KG / 78 GSM 66 CM 1000 M" />
-                            </div>
                           </div>
-                          <label style={S.label}>Satuan</label>
-                          <input type="text" style={S.input} value={matUnit} onChange={(e) => setMatUnit(e.target.value)} placeholder="ZAK / ROLL" />
                           <div style={{ display: 'flex', gap: 8 }}>
                             <button type="submit" style={S.btnSmall}>{matEditId ? 'Simpan Perubahan' : 'Tambah Material'}</button>
-                            {matEditId ? <button type="button" style={S.btnSec} onClick={() => { setMatEditId(null); setMatName(''); setMatSupplier(''); setMatSpec(''); setMatUnit('ROLL'); }}>Batal</button> : null}
+                            {matEditId ? <button type="button" style={S.btnSec} onClick={() => { setMatEditId(null); setMatName(''); setMatSupplier(''); setMatSpec(''); setMatUnit('ROLL'); setMatJenis(tasJenis); }}>Batal</button> : null}
                           </div>
                         </form>
                         <div style={{ marginTop: 12 }}>
-                          {materials.filter((m) => m.line === stokSub).map((m) => (
+                          {materials.filter((m) => m.line === stokSub && (stokSub !== 'tas' || materialJenis(m) === tasJenis)).map((m) => (
                             <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '6px 0', borderBottom: '1px solid #f3f4f6', fontSize: 14 }}>
-                              <span>{m.name} — {m.supplier} — {m.spec} ({m.unit}) · {m.line === 'tas' ? 'Mesin Tas' : 'Mesin Injection'}</span>
+                              <span>{m.name}{m.line === 'tas' ? ` · ${jenisLabel(materialJenis(m))}` : ''} — {m.supplier} — {m.spec} ({m.unit})</span>
                               <span style={{ display: 'flex', gap: 6 }}>
-                                <button type="button" style={S.btnSec} onClick={() => { setMatEditId(m.id); setMatName(m.name); setMatLine(m.line); setMatSupplier(m.supplier || ''); setMatSpec(m.spec || ''); setMatUnit(m.unit); }}>Edit</button>
+                                <button type="button" style={S.btnSec} onClick={() => { setMatEditId(m.id); setMatName(m.name); setMatLine(m.line); setMatJenis(materialJenis(m) || 'spunbond'); setMatSupplier(m.supplier || ''); setMatSpec(m.spec || ''); setMatUnit(m.unit); }}>Edit</button>
                                 <button type="button" style={S.btnDanger} onClick={() => deleteMaterial(m.id)}>Hapus</button>
                               </span>
                             </div>
                           ))}
+                          {!materials.some((m) => m.line === stokSub && (stokSub !== 'tas' || materialJenis(m) === tasJenis)) ? <div style={S.empty}>Belum ada material{stokSub === 'tas' ? ` ${jenisLabel(tasJenis)}` : ''}.</div> : null}
                         </div>
                       </div>
                     )}
@@ -2353,9 +2353,10 @@ export default function Page() {
                       <div>
                         <div style={{ background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 10, padding: '12px 14px', marginBottom: 14, fontSize: 14, lineHeight: 1.6 }}>
                           <div><strong>NAMA MATERIAL:</strong> {cardMat.name}</div>
-                          <div><strong>SUPPLIER:</strong> {cardMat.supplier || '—'}</div>
+                          {cardMat.line === 'tas' ? <div><strong>JENIS:</strong> {jenisLabel(materialJenis(cardMat))}</div> : null}
                           <div><strong>BERAT / UKURAN:</strong> {cardMat.spec || '—'}</div>
                           <div><strong>SATUAN:</strong> {cardMat.unit}</div>
+                          <div><strong>SUPPLIER:</strong> {cardMat.supplier || '—'}</div>
                           <div><strong>SISA TERAKHIR:</strong> <span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 800 }}>{fmtNum(cardBalance(doc, cardMat.id))} {cardMat.unit}</span></div>
                         </div>
                         <form onSubmit={submitMutation}>
@@ -2427,78 +2428,10 @@ export default function Page() {
                     )}
                   </div>
                   <div style={S.panel}>
-                    <h3 style={S.h3}>Laporan Harian — {stokSub === 'tas' ? 'Bahan Baku Mesin Tas' : 'Bahan Baku Mesin Injection'} — {fmtDateLong(sDate || today)}</h3>
+                    <h3 style={S.h3}>Laporan Harian — {stokSub === 'tas' ? `Bahan Baku Mesin Tas · ${jenisLabel(tasJenis)}` : 'Bahan Baku Mesin Injection'} — {fmtDateLong(sDate || today)}</h3>
                     {renderMatDailyTable(sDate || today, stokSub)}
                   </div>
 
-                  {stokSub === 'tas' && (
-                    <div style={S.panel}>
-                      <h3 style={S.h3}>Stok Bahan Spunbond di Cikupa — Total {fmtNum(cikupaShownTotal)} Roll</h3>
-                      <div style={S.tableWrap}>
-                        <table style={S.table}>
-                          <thead>
-                            <tr><th style={S.th}>No</th><th style={S.th}>Warna Bahan</th><th style={S.th}>Nama PT</th><th style={S.th}>Ukuran</th><th style={S.thR}>Jumlah Roll</th><th style={S.th}>Keterangan</th></tr>
-                          </thead>
-                          <tbody>
-                            {cikupaShown.map((r, i) => (
-                              <tr key={i}>
-                                <td style={S.td}>{i + 1}</td>
-                                <td style={S.td}>{r.name}</td>
-                                <td style={S.td}>{r.supplier || '—'}</td>
-                                <td style={S.td}>{r.spec || '—'}</td>
-                                <td style={S.tdNum}>{fmtNum(r.qty)}</td>
-                                <td style={S.td}>{r.note || ''}{manageCikupa ? (
-                                  <span style={{ marginLeft: 8, whiteSpace: 'nowrap' }}>
-                                    <button type="button" style={{ ...S.btnSec, marginRight: 6 }} onClick={() => { setCkEditId(i); setCkName(r.name); setCkSupplier(r.supplier || ''); setCkSpec(r.spec || ''); setCkQty(String(r.qty)); setCkNote(r.note || ''); }}>Edit</button>
-                                    <button type="button" style={S.btnDanger} onClick={() => deleteCikupa(i)}>Hapus</button>
-                                  </span>
-                                ) : null}</td>
-                              </tr>
-                            ))}
-                            {stokQ && !cikupaShown.length ? <tr><td colSpan={6} style={{ ...S.td, color: '#6b7280' }}>Tidak ada hasil untuk "{stokSearch.trim()}"</td></tr> : null}
-                          </tbody>
-                          <tfoot>
-                            <tr><td style={{ ...S.td, fontWeight: 800 }} colSpan={4}>TOTAL</td><td style={S.tdNum}>{fmtNum(cikupaShownTotal)}</td><td style={S.td}></td></tr>
-                          </tfoot>
-                        </table>
-                      </div>
-                      <p style={{ ...S.hint, color: '#dc2626', fontWeight: 600, marginTop: 10 }}>{CIKUPA_NOTE}</p>
-                      <p style={S.hint}>Daftar Cikupa adalah snapshot (bukan kartu mutasi) — KB di kartu stok tidak otomatis mengurangi stok Cikupa.</p>
-                      <div style={{ marginTop: 8 }}>
-                        <button type="button" style={S.btnSec} onClick={() => setManageCikupa(!manageCikupa)}>{manageCikupa ? 'Tutup Kelola Cikupa' : 'Kelola Cikupa (tambah / ubah / hapus)'}</button>
-                      </div>
-                      {manageCikupa && (
-                        <form onSubmit={submitCikupa} style={{ marginTop: 14, borderTop: '1px solid #e5e7eb', paddingTop: 14 }}>
-                          <div style={S.grid2}>
-                            <div>
-                              <label style={S.label}>Warna Bahan <span style={S.req}>*</span></label>
-                              <input type="text" style={S.input} value={ckName} onChange={(e) => setCkName(e.target.value)} placeholder="Warna bahan" />
-                            </div>
-                            <div>
-                              <label style={S.label}>Nama PT</label>
-                              <input type="text" style={S.input} value={ckSupplier} onChange={(e) => setCkSupplier(e.target.value)} placeholder="Nama PT" />
-                            </div>
-                          </div>
-                          <div style={S.grid2}>
-                            <div>
-                              <label style={S.label}>Ukuran</label>
-                              <input type="text" style={S.input} value={ckSpec} onChange={(e) => setCkSpec(e.target.value)} placeholder="Ukuran" />
-                            </div>
-                            <div>
-                              <label style={S.label}>Jumlah Roll <span style={S.req}>*</span></label>
-                              <input type="text" inputMode="decimal" style={S.input} value={ckQty} onChange={(e) => setCkQty(e.target.value)} placeholder="Jumlah roll" />
-                            </div>
-                          </div>
-                          <label style={S.label}>Keterangan</label>
-                          <input type="text" style={S.input} value={ckNote} onChange={(e) => setCkNote(e.target.value)} placeholder="Keterangan (mis. UNTUK SABLONAN PINK BATIK)" />
-                          <div style={{ display: 'flex', gap: 8 }}>
-                            <button type="submit" style={S.btnSmall}>{ckEditId !== null ? 'Simpan Perubahan' : 'Tambah Baris'}</button>
-                            {ckEditId !== null ? <button type="button" style={S.btnSec} onClick={() => { setCkEditId(null); setCkName(''); setCkSupplier(''); setCkSpec(''); setCkQty(''); setCkNote(''); }}>Batal</button> : null}
-                          </div>
-                        </form>
-                      )}
-                    </div>
-                  )}
                 </div>
               )}
             </div>
