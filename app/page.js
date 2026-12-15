@@ -451,6 +451,9 @@ export default function Page() {
   const [injMsg, setInjMsg] = useState({ kind: '', text: '' });
   const [manageInj, setManageInj] = useState(false);
   const [injSearch, setInjSearch] = useState('');
+  // Form edit entri lama Injection (productionEntries line 'injeksi', sebelum alur komponen)
+  const [legacyEdit, setLegacyEdit] = useState(null); // {id,date,machine,operator,code,product,qty,unit,shift}
+  const [legacyMsg, setLegacyMsg] = useState({ kind: '', text: '' });
 
   const loadedRef = useRef(false);
   const docRef = useRef(doc);
@@ -1435,6 +1438,43 @@ export default function Page() {
     saveDoc({ ...doc, injectionEntries: (injectionEntries || []).filter((x) => x.id !== id) });
     if (injEditId === id) { setInjEditId(null); setInjTutup(''); setInjBody(''); setInjHeat(''); }
   }
+  // Edit entri lama Injection (cara lama, satuan dus): sama seperti entri produksi lain.
+  function editLegacy(en) {
+    setLegacyEdit({
+      id: en.id, date: en.date || '', machine: en.machine || '', operator: en.operator || '',
+      code: en.code || '', product: en.product || '', qty: String(en.qty ?? ''),
+      unit: en.unit || 'DUS', shift: en.shift || 'Pagi',
+    });
+    setLegacyMsg({ kind: '', text: '' });
+  }
+  function onLegacyCodeChange(value) {
+    setLegacyEdit((prev) => {
+      if (!prev) return prev;
+      const fg = fgByCode(dailyItems, 'injeksi', value);
+      return fg
+        ? { ...prev, code: value, product: fg.name, unit: fg.unit }
+        : { ...prev, code: value };
+    });
+  }
+  function submitLegacy(e) {
+    e.preventDefault();
+    if (!legacyEdit) return;
+    const date = legacyEdit.date;
+    const machine = legacyEdit.machine.trim();
+    const operator = legacyEdit.operator.trim();
+    const code = legacyEdit.code.trim();
+    const product = legacyEdit.product.trim();
+    const qty = parseNum(legacyEdit.qty);
+    if (!date) return setLegacyMsg({ kind: 'err', text: 'Tanggal wajib diisi.' });
+    if (!machine) return setLegacyMsg({ kind: 'err', text: 'Nama mesin wajib diisi.' });
+    if (!operator) return setLegacyMsg({ kind: 'err', text: 'Operator wajib diisi.' });
+    if (!product) return setLegacyMsg({ kind: 'err', text: 'Produk wajib diisi.' });
+    if (qty === null || qty < 0) return setLegacyMsg({ kind: 'err', text: 'Hasil wajib diisi angka.' });
+    const rec = { id: legacyEdit.id, line: 'injeksi', date, machine, operator, code, product, qty, unit: legacyEdit.unit, shift: legacyEdit.shift };
+    saveDoc({ ...doc, productionEntries: productionEntries.map((x) => (x.id === legacyEdit.id ? rec : x)) });
+    setLegacyEdit(null);
+    setLegacyMsg({ kind: 'ok', text: 'Entri lama tersimpan.' });
+  }
   function setIsiPerDus(item, value) {
     const isi = parseNum(value);
     const rec = { ...item, isiPerDus: isi !== null && isi > 0 ? isi : 0 };
@@ -1584,6 +1624,59 @@ export default function Page() {
             <div style={{ marginTop: 14 }}>
               <h4 style={S.secttl}>Entri Lama (sebelum alur komponen) — {legacy.length} entri</h4>
               <p style={S.hint}>Entri hasil Injection cara lama pada tanggal ini tetap dihitung ke Hasil Produksi seperti sebelumnya.</p>
+              {legacyMsg.text ? <div style={legacyMsg.kind === 'err' ? S.err : S.ok}>{legacyMsg.text}</div> : null}
+              {legacyEdit ? (
+                <form onSubmit={submitLegacy} style={{ border: '1px solid #bbf7d0', background: '#f0fdf4', borderRadius: 10, padding: 12, marginBottom: 12 }}>
+                  <h4 style={{ ...S.secttl, marginTop: 0 }}>Edit Entri Lama</h4>
+                  <div style={S.grid2}>
+                    <div>
+                      <label style={S.label} htmlFor="legacy-date">Tanggal <span style={S.req}>*</span></label>
+                      <input id="legacy-date" type="date" style={S.input} value={legacyEdit.date} onChange={(e) => setLegacyEdit((p) => ({ ...p, date: e.target.value }))} />
+                    </div>
+                    <div>
+                      <label style={S.label} htmlFor="legacy-machine">Mesin <span style={S.req}>*</span></label>
+                      <input id="legacy-machine" type="text" style={S.input} value={legacyEdit.machine} onChange={(e) => setLegacyEdit((p) => ({ ...p, machine: e.target.value }))} placeholder="Ketik nama mesin" />
+                    </div>
+                  </div>
+                  <div style={S.grid2}>
+                    <div>
+                      <label style={S.label} htmlFor="legacy-operator">Operator <span style={S.req}>*</span></label>
+                      <input id="legacy-operator" type="text" style={S.input} value={legacyEdit.operator} onChange={(e) => setLegacyEdit((p) => ({ ...p, operator: e.target.value }))} placeholder="Nama operator (boleh lebih dari satu)" />
+                    </div>
+                    <div>
+                      <label style={S.label} htmlFor="legacy-code">Kode Produk</label>
+                      <input id="legacy-code" type="text" style={S.input} value={legacyEdit.code} onChange={(e) => onLegacyCodeChange(e.target.value)} placeholder="Contoh: 40015 (boleh kosong)" />
+                    </div>
+                  </div>
+                  <div style={S.grid2}>
+                    <div>
+                      <label style={S.label} htmlFor="legacy-product">Produk <span style={S.req}>*</span></label>
+                      <input id="legacy-product" type="text" style={S.input} value={legacyEdit.product} onChange={(e) => setLegacyEdit((p) => ({ ...p, product: e.target.value }))} placeholder="Nama produk" />
+                    </div>
+                    <div>
+                      <label style={S.label} htmlFor="legacy-qty">Hasil <span style={S.req}>*</span></label>
+                      <input id="legacy-qty" type="text" inputMode="decimal" style={S.input} value={legacyEdit.qty} onChange={(e) => setLegacyEdit((p) => ({ ...p, qty: e.target.value }))} placeholder="Jumlah hasil" />
+                    </div>
+                  </div>
+                  <div style={S.grid2}>
+                    <div>
+                      <label style={S.label} htmlFor="legacy-unit">Satuan</label>
+                      <select id="legacy-unit" style={S.select} value={legacyEdit.unit} onChange={(e) => setLegacyEdit((p) => ({ ...p, unit: e.target.value }))}>
+                        {[...new Set([...PROD_UNITS, legacyEdit.unit])].map((u) => <option key={u} value={u}>{u}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  <label style={S.label}>Shift <span style={S.req}>*</span></label>
+                  <div style={S.segWrap}>
+                    <button type="button" style={S.segBtn(legacyEdit.shift === 'Pagi')} onClick={() => setLegacyEdit((p) => ({ ...p, shift: 'Pagi' }))}>Pagi</button>
+                    <button type="button" style={S.segBtn(legacyEdit.shift === 'Malam')} onClick={() => setLegacyEdit((p) => ({ ...p, shift: 'Malam' }))}>Malam</button>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button type="submit" style={S.btn}>Simpan Perubahan</button>
+                    <button type="button" style={S.btnSec} onClick={() => { setLegacyEdit(null); setLegacyMsg({ kind: '', text: '' }); }}>Batal Edit</button>
+                  </div>
+                </form>
+              ) : null}
               {legacy.map((e) => (
                 <div key={e.id} style={S.entry}>
                   <div style={S.entryTop}>
@@ -1594,7 +1687,8 @@ export default function Page() {
                     <span style={{ ...S.who, marginTop: 0 }}><span style={{ ...S.machine, marginTop: 0 }}>Mesin: {e.machine}</span> · {e.operator} — <span style={S.tagShift(e.shift)}>Shift {e.shift}</span></span>
                     {manageInj ? (
                       <span style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
-                        <button type="button" style={S.btnMiniDanger} onClick={() => deleteProduction(e.id)}>Hapus</button>
+                        <button type="button" style={S.btnMini} onClick={() => editLegacy(e)}>Edit</button>
+                        <button type="button" style={S.btnMiniDanger} onClick={() => { if (legacyEdit && legacyEdit.id === e.id) setLegacyEdit(null); deleteProduction(e.id); }}>Hapus</button>
                       </span>
                     ) : null}
                   </div>
