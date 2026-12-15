@@ -476,6 +476,8 @@ export default function Page() {
   // Form edit entri lama Injection (productionEntries line 'injeksi', sebelum alur operator-packing)
   const [legacyEdit, setLegacyEdit] = useState(null); // {id,date,machine,operator,code,product,qty,unit,shift}
   const [legacyMsg, setLegacyMsg] = useState({ kind: '', text: '' });
+  const [alurEdit, setAlurEdit] = useState(null); // {id,date,machine,operator,code,product,qty,shift} entri alur sebelumnya
+  const [alurMsg, setAlurMsg] = useState({ kind: '', text: '' });
 
   const loadedRef = useRef(false);
   const docRef = useRef(doc);
@@ -1547,6 +1549,67 @@ export default function Page() {
     setLegacyEdit(null);
     setLegacyMsg({ kind: 'ok', text: 'Entri lama tersimpan.' });
   }
+  // Edit/hapus entri alur sebelumnya (injectionEntries): jumlah PCS-nya yang
+  // diedit; field komponen lama dinormalkan ke body=qty supaya legacyInjPcs
+  // membaca angka baru. Sisa PCS kode itu ikut terhitung ulang otomatis.
+  function editAlur(en) {
+    setAlurEdit({
+      id: en.id, date: en.date || '', machine: en.machine || '', operator: en.operator || '',
+      code: en.code || '', product: en.product || '', qty: String(legacyInjPcs(en) ?? ''),
+      shift: en.shift || 'Pagi',
+    });
+    setAlurMsg({ kind: '', text: '' });
+  }
+  function onAlurCodeChange(value) {
+    setAlurEdit((prev) => {
+      if (!prev) return prev;
+      const fg = fgByCode(dailyItems, 'injeksi', value);
+      return fg ? { ...prev, code: value, product: fg.name } : { ...prev, code: value };
+    });
+  }
+  function submitAlur(e) {
+    e.preventDefault();
+    if (!alurEdit) return;
+    const date = alurEdit.date;
+    const machine = alurEdit.machine.trim();
+    const operator = alurEdit.operator.trim();
+    const item = fgByCode(dailyItems, 'injeksi', alurEdit.code);
+    const qty = parseNum(alurEdit.qty);
+    if (!date) return setAlurMsg({ kind: 'err', text: 'Tanggal wajib diisi.' });
+    if (!machine) return setAlurMsg({ kind: 'err', text: 'Nama mesin wajib diisi.' });
+    if (!operator) return setAlurMsg({ kind: 'err', text: 'Nama operator wajib diisi.' });
+    if (!item) return setAlurMsg({ kind: 'err', text: 'Kode barang tidak ditemukan — ketik kode finish good Injection yang ada di master (contoh: 40006).' });
+    if (qty === null || qty <= 0) return setAlurMsg({ kind: 'err', text: 'Hasil wajib diisi angka PCS lebih dari 0.' });
+    const old = (injectionEntries || []).find((x) => x.id === alurEdit.id);
+    if (old) {
+      const oldItem = fgInjItems().find((it) => injItemMatch(old, it));
+      if (oldItem) {
+        const sisaSesudah = injSummary(doc, oldItem).sisaPcs - legacyInjPcs(old) + (oldItem.id === item.id ? qty : 0);
+        if (sisaSesudah < 0) return setAlurMsg({ kind: 'err', text: 'Perubahan ini membuat sisa PCS minus karena sebagian sudah terpacking. Koreksi entri packing-nya dulu.' });
+      }
+    }
+    const rec = {
+      ...(old || {}), id: alurEdit.id, date, machine, operator,
+      itemId: item.id, code: item.code || alurEdit.code.trim(), product: item.name,
+      qty, tutup: 0, body: qty, heat: 0, shift: alurEdit.shift,
+    };
+    saveDoc({ ...doc, injectionEntries: (injectionEntries || []).map((x) => (x.id === alurEdit.id ? rec : x)) });
+    setAlurEdit(null);
+    setAlurMsg({ kind: 'ok', text: 'Entri alur sebelumnya tersimpan — sisa PCS dihitung ulang.' });
+  }
+  function deleteAlur(id) {
+    const old = (injectionEntries || []).find((x) => x.id === id);
+    if (old) {
+      const item = fgInjItems().find((it) => injItemMatch(old, it));
+      if (item && injSummary(doc, item).sisaPcs - legacyInjPcs(old) < 0) {
+        showToast('Tidak bisa dihapus: sebagian PCS ini sudah terpacking. Hapus/koreksi entri packing-nya dulu.');
+        return;
+      }
+    }
+    if (!window.confirm('Hapus entri alur sebelumnya ini? Sisa PCS akan dihitung ulang.')) return;
+    saveDoc({ ...doc, injectionEntries: (injectionEntries || []).filter((x) => x.id !== id) });
+    if (alurEdit && alurEdit.id === id) setAlurEdit(null);
+  }
   function setIsiPerDus(item, value) {
     const isi = parseNum(value);
     const rec = { ...item, isiPerDus: isi !== null && isi > 0 ? isi : 0 };
@@ -1744,6 +1807,51 @@ export default function Page() {
             <div style={{ marginTop: 14 }}>
               <h4 style={S.secttl}>Entri Alur Sebelumnya — {legacyAlur.length} entri</h4>
               <p style={S.hint}>Entri yang sudah tercatat sebelum alur operator–packing ini tetap tersimpan dan dihitung sebagai PCS masuk, supaya hasilnya tidak hilang.</p>
+              {alurMsg.text ? <div style={alurMsg.kind === 'err' ? S.err : S.ok}>{alurMsg.text}</div> : null}
+              {alurEdit ? (
+                <form onSubmit={submitAlur} style={{ border: '1px solid #bbf7d0', background: '#f0fdf4', borderRadius: 10, padding: 12, marginBottom: 12 }}>
+                  <h4 style={{ ...S.secttl, marginTop: 0 }}>Edit Entri Alur Sebelumnya</h4>
+                  <div style={S.grid2}>
+                    <div>
+                      <label style={S.label} htmlFor="alur-date">Tanggal <span style={S.req}>*</span></label>
+                      <input id="alur-date" type="date" style={S.input} value={alurEdit.date} onChange={(e) => setAlurEdit((p) => ({ ...p, date: e.target.value }))} />
+                    </div>
+                    <div>
+                      <label style={S.label} htmlFor="alur-machine">Mesin <span style={S.req}>*</span></label>
+                      <input id="alur-machine" type="text" style={S.input} value={alurEdit.machine} onChange={(e) => setAlurEdit((p) => ({ ...p, machine: e.target.value }))} placeholder="Ketik nama mesin" />
+                    </div>
+                  </div>
+                  <div style={S.grid2}>
+                    <div>
+                      <label style={S.label} htmlFor="alur-operator">Operator <span style={S.req}>*</span></label>
+                      <input id="alur-operator" type="text" style={S.input} value={alurEdit.operator} onChange={(e) => setAlurEdit((p) => ({ ...p, operator: e.target.value }))} placeholder="Nama operator (boleh lebih dari satu)" />
+                    </div>
+                    <div>
+                      <label style={S.label} htmlFor="alur-code">Kode Produk <span style={S.req}>*</span></label>
+                      <input id="alur-code" type="text" style={S.input} value={alurEdit.code} onChange={(e) => onAlurCodeChange(e.target.value)} placeholder="Contoh: 40006" />
+                    </div>
+                  </div>
+                  <div style={S.grid2}>
+                    <div>
+                      <label style={S.label} htmlFor="alur-product">Produk</label>
+                      <input id="alur-product" type="text" style={S.input} value={alurEdit.product} onChange={(e) => setAlurEdit((p) => ({ ...p, product: e.target.value }))} placeholder="Terisi otomatis dari kode produk" />
+                    </div>
+                    <div>
+                      <label style={S.label} htmlFor="alur-qty">Hasil (PCS) <span style={S.req}>*</span></label>
+                      <input id="alur-qty" type="text" inputMode="decimal" style={S.input} value={alurEdit.qty} onChange={(e) => setAlurEdit((p) => ({ ...p, qty: e.target.value }))} placeholder="Jumlah hasil dalam pcs" />
+                    </div>
+                  </div>
+                  <label style={S.label}>Shift <span style={S.req}>*</span></label>
+                  <div style={S.segWrap}>
+                    <button type="button" style={S.segBtn(alurEdit.shift === 'Pagi')} onClick={() => setAlurEdit((p) => ({ ...p, shift: 'Pagi' }))}>Pagi</button>
+                    <button type="button" style={S.segBtn(alurEdit.shift === 'Malam')} onClick={() => setAlurEdit((p) => ({ ...p, shift: 'Malam' }))}>Malam</button>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button type="submit" style={S.btn}>Simpan Perubahan</button>
+                    <button type="button" style={S.btnSec} onClick={() => { setAlurEdit(null); setAlurMsg({ kind: '', text: '' }); }}>Batal Edit</button>
+                  </div>
+                </form>
+              ) : null}
               {legacyAlur.map((e) => (
                 <div key={e.id} style={S.entry}>
                   <div style={S.entryTop}>
@@ -1752,6 +1860,12 @@ export default function Page() {
                   </div>
                   <div style={S.entrySub}>
                     <span style={{ ...S.who, marginTop: 0 }}><span style={{ ...S.machine, marginTop: 0 }}>Mesin: {e.machine}</span> · {e.operator} — <span style={S.tagShift(e.shift)}>Shift {e.shift}</span></span>
+                    {manageInj ? (
+                      <span style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
+                        <button type="button" style={S.btnMini} onClick={() => editAlur(e)}>Edit</button>
+                        <button type="button" style={S.btnMiniDanger} onClick={() => deleteAlur(e.id)}>Hapus</button>
+                      </span>
+                    ) : null}
                   </div>
                 </div>
               ))}
