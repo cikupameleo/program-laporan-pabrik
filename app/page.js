@@ -456,6 +456,7 @@ export default function Page() {
   const [hasilSearch, setHasilSearch] = useState('');
   const [hDate, setHDate] = useState('');
   const [manageHasil, setManageHasil] = useState(false);
+  const [kelolaLine, setKelolaLine] = useState('injeksi'); // tab di panel Kelola Barang satu pintu
   // Form kelola barang Hasil Produksi (terpisah dari Kelola Barang Stok Bahan Baku)
   const [hgCode, setHgCode] = useState('');
   const [hgName, setHgName] = useState('');
@@ -1062,7 +1063,7 @@ export default function Page() {
     const name = hgName.trim().toUpperCase();
     if (!name) return showToast('Nama barang wajib diisi.');
     const existing = hgEditId ? dailyItems.find((x) => x.id === hgEditId) : null;
-    const cat = existing ? existing.category : LINE_FG[hLine];
+    const cat = existing ? existing.category : LINE_FG[kelolaLine];
     const rec = { id: hgEditId || uid(), category: cat, code: hgCode.trim(), name, unit: hgUnit.trim().toUpperCase() || 'DUS' };
     if (cat === 'fg-injeksi') {
       const isi = parseNum(hgIsi);
@@ -1284,7 +1285,7 @@ export default function Page() {
     if (!date) return setMsg({ kind: 'err', text: 'Tanggal wajib diisi.' });
     if (!machine) return setMsg({ kind: 'err', text: 'Nama mesin wajib diisi.' });
     if (!operator) return setMsg({ kind: 'err', text: 'Nama operator wajib diisi.' });
-    if (!code || !fgByCode(dailyItems, line, code)) return setMsg({ kind: 'err', text: `Kode barang wajib dipilih dari daftar Hasil Produksi ${LINE_LABEL[line]} — kode baru ditambah lewat Hasil Produksi → ${LINE_LABEL[line]} → Kelola Barang.` });
+    if (!code || !fgByCode(dailyItems, line, code)) return setMsg({ kind: 'err', text: `Kode barang wajib dipilih dari daftar Hasil Produksi ${LINE_LABEL[line]} — kode baru ditambah lewat Hasil Produksi → Kelola Barang → tab ${{ sablon: 'Sablon', tas: 'Tas', injeksi: 'Injection' }[line]}.` });
     if (!product) return setMsg({ kind: 'err', text: 'Produk wajib diisi.' });
     if (qty === null || qty < 0) return setMsg({ kind: 'err', text: 'Hasil wajib diisi angka.' });
     const rec = { id: pEditId[line] || uid(), line, date, machine, operator, code, product, qty, unit, shift };
@@ -1394,7 +1395,7 @@ export default function Page() {
                 </select>
               </div>
             </div>
-            {!fgOptions.length ? <div style={S.warnBox}>⚠️ Daftar kode barang {title} masih kosong — tambah dulu lewat Hasil Produksi → {title} → Kelola Barang.</div> : selFg ? <p style={S.hint}>{selFg.code} — {selFg.name} ({selFg.unit})</p> : null}
+            {!fgOptions.length ? <div style={S.warnBox}>⚠️ Daftar kode barang {title} masih kosong — tambah dulu lewat Hasil Produksi → Kelola Barang → tab {{ sablon: 'Sablon', tas: 'Tas', injeksi: 'Injection' }[line]}.</div> : selFg ? <p style={S.hint}>{selFg.code} — {selFg.name} ({selFg.unit})</p> : null}
             <label style={S.label}>Shift <span style={S.req}>*</span></label>
             <div style={S.segWrap}>
               <button type="button" style={S.segBtn(pShift[line] === 'Pagi')} onClick={() => setProdField(line, setPShift, 'Pagi')}>Pagi</button>
@@ -1477,7 +1478,7 @@ export default function Page() {
     if (!date) return setInjMsg({ kind: 'err', text: 'Tanggal wajib diisi.' });
     if (!machine) return setInjMsg({ kind: 'err', text: 'Nama mesin wajib diisi.' });
     if (!operator) return setInjMsg({ kind: 'err', text: 'Nama operator wajib diisi.' });
-    if (!item) return setInjMsg({ kind: 'err', text: 'Kode barang wajib dipilih dari daftar Hasil Produksi Mesin Injection — kode baru ditambah lewat Hasil Produksi → Mesin Injection → Kelola Barang.' });
+    if (!item) return setInjMsg({ kind: 'err', text: 'Kode barang wajib dipilih dari daftar Hasil Produksi Mesin Injection — kode baru ditambah lewat Hasil Produksi → Kelola Barang → tab Injection.' });
     if (qty === null || qty <= 0) return setInjMsg({ kind: 'err', text: 'Hasil wajib diisi angka PCS lebih dari 0.' });
     if (injEditId) {
       const old = (injectionPcsEntries || []).find((x) => x.id === injEditId);
@@ -1644,7 +1645,7 @@ export default function Page() {
     if (!petugas.length) return setPackMsg({ kind: 'err', text: 'Nama petugas packing wajib diisi minimal satu orang.' });
     if (dus === null || dus <= 0) return setPackMsg({ kind: 'err', text: 'Jumlah dus wajib diisi angka lebih dari 0.' });
     const isi = injIsiPerDus(item);
-    if (!isi) return setPackMsg({ kind: 'err', text: `Isi per dus kode ${item.code || item.name} belum diisi — pcs packing belum bisa dihitung. Isi dulu di tabel stok di bawah, atau Hasil Produksi → Mesin Injection → Kelola Barang.` });
+    if (!isi) return setPackMsg({ kind: 'err', text: `Isi per dus kode ${item.code || item.name} belum diisi — pcs packing belum bisa dihitung. Isi dulu di tabel stok di bawah, atau Hasil Produksi → Kelola Barang → tab Injection.` });
     const pcs = dus * isi;
     const old = packEditId ? (packingEntries || []).find((x) => x.id === packEditId) : null;
     const sisaTersedia = injSummary(doc, item).sisaPcs + (old && injItemMatch(old, item) ? packingPcsOf(old) : 0);
@@ -1785,7 +1786,7 @@ export default function Page() {
                 </select>
               </div>
             </div>
-            {!fgOptions.length ? <div style={S.warnBox}>⚠️ Daftar kode barang Mesin Injection masih kosong — tambah dulu lewat Hasil Produksi → Mesin Injection → Kelola Barang.</div> : selItem ? <p style={S.hint}>{injOptionLabel(selItem)}{selIsi ? <> · isi per dus <strong>{fmtNum(selIsi)} pcs</strong></> : <> · <strong>isi per dus belum diisi</strong> — isi dulu di tabel stok menu Packing Injection supaya packing bisa dihitung</>} · sisa PCS saat ini <strong>{fmtNum(injSummary(doc, selItem).sisaPcs)} PCS</strong></p> : null}
+            {!fgOptions.length ? <div style={S.warnBox}>⚠️ Daftar kode barang Mesin Injection masih kosong — tambah dulu lewat Hasil Produksi → Kelola Barang → tab Injection.</div> : selItem ? <p style={S.hint}>{injOptionLabel(selItem)}{selIsi ? <> · isi per dus <strong>{fmtNum(selIsi)} pcs</strong></> : <> · <strong>isi per dus belum diisi</strong> — isi dulu di tabel stok menu Packing Injection supaya packing bisa dihitung</>} · sisa PCS saat ini <strong>{fmtNum(injSummary(doc, selItem).sisaPcs)} PCS</strong></p> : null}
             <label style={S.label}>Shift <span style={S.req}>*</span></label>
             <div style={S.segWrap}>
               <button type="button" style={S.segBtn(pShift.injeksi === 'Pagi')} onClick={() => setProdField('injeksi', setPShift, 'Pagi')}>Pagi</button>
@@ -1988,7 +1989,7 @@ export default function Page() {
     const items = fgInjItems();
     // Daftar Kode Barang sama persis dengan form Mesin Injection: semua barang
     // Hasil Produksi opsi Mesin Injection, termasuk yang kodenya kosong,
-    // dikelola lewat Kelola Barang di sana.
+    // dikelola lewat Hasil Produksi → Kelola Barang → tab Injection.
     const fgOptions = items;
     const selItem = items.find((it) => it.id === packItemId) || null;
     const selIsi = selItem ? injIsiPerDus(selItem) : 0;
@@ -2021,8 +2022,8 @@ export default function Page() {
                 </select>
               </div>
             </div>
-            {!fgOptions.length ? <div style={S.warnBox}>⚠️ Daftar kode barang Mesin Injection masih kosong — tambah dulu lewat Hasil Produksi → Mesin Injection → Kelola Barang.</div> : null}
-            {selItem && !selIsi ? <div style={S.warnBox}>⚠️ Isi per dus kode {selItem.code || selItem.name} belum diisi — pcs packing belum bisa dihitung. Isi dulu angka isi per dus-nya di tabel stok di bawah, atau lewat Hasil Produksi → Mesin Injection → Kelola Barang.</div> : null}
+            {!fgOptions.length ? <div style={S.warnBox}>⚠️ Daftar kode barang Mesin Injection masih kosong — tambah dulu lewat Hasil Produksi → Kelola Barang → tab Injection.</div> : null}
+            {selItem && !selIsi ? <div style={S.warnBox}>⚠️ Isi per dus kode {selItem.code || selItem.name} belum diisi — pcs packing belum bisa dihitung. Isi dulu angka isi per dus-nya di tabel stok di bawah, atau lewat Hasil Produksi → Kelola Barang → tab Injection.</div> : null}
             {selItem && selIsi ? <p style={S.hint}>Isi per dus {selItem.code || selItem.name}: <strong>{fmtNum(selIsi)} pcs</strong> · sisa PCS belum terpacking: <strong>{fmtNum(sisaTersedia)} PCS</strong> (maksimal {fmtNum(Math.floor(sisaTersedia / selIsi))} dus)</p> : null}
             <div style={S.grid2}>
               <div>
@@ -2068,7 +2069,7 @@ export default function Page() {
 
         <div style={S.panel}>
           <h3 style={S.h3}>Stok Injection — Sisa PCS &amp; Stok DUS</h3>
-          <p style={S.hint}>Isi per dus bisa diubah langsung di kolomnya (Enter untuk menyimpan) atau lewat Kelola Barang di Hasil Produksi.</p>
+          <p style={S.hint}>Isi per dus bisa diubah langsung di kolomnya (Enter untuk menyimpan) atau lewat Hasil Produksi → Kelola Barang → tab Injection.</p>
           {renderInjStockTable()}
         </div>
 
@@ -2494,10 +2495,59 @@ export default function Page() {
             <div>
               <h1 style={S.h1}>Hasil Produksi</h1>
               <p style={S.lead}>Laporan stok finish good — format sama seperti laporan stok harian (BEGIN / QTY IN / QTY OUT / SOH).</p>
+              <div style={{ marginBottom: 14 }}>
+                <button type="button" style={S.btnSec} onClick={() => { if (!manageHasil) setKelolaLine(hLine); setManageHasil(!manageHasil); }}>{manageHasil ? 'Tutup Kelola Barang' : 'Kelola Barang (tambah / ubah / hapus)'}</button>
+              </div>
+              {manageHasil && (
+                <div style={{ ...S.panel, marginBottom: 14 }}>
+                  <div style={S.segWrap}>
+                    {[['sablon', 'Sablon'], ['tas', 'Tas'], ['injeksi', 'Injection']].map(([line, label]) => (
+                      <button key={line} type="button" style={S.segBtn(kelolaLine === line)} onClick={() => { setKelolaLine(line); setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit(line === 'sablon' ? 'ROLL' : 'DUS'); setHgIsi(''); }}>{label}</button>
+                    ))}
+                  </div>
+                  <p style={S.hint}>Mengelola daftar barang {CATEGORIES[LINE_FG[kelolaLine]].title} — daftar ini yang jadi pilihan Kode Barang di menu mesinnya.</p>
+                  <form onSubmit={submitHasilItem}>
+                    <div style={S.grid2}>
+                      <div>
+                        <label style={S.label}>Kode (boleh kosong)</label>
+                        <input type="text" style={S.input} value={hgCode} onChange={(e) => setHgCode(e.target.value)} placeholder="Contoh: 50001" />
+                      </div>
+                      <div>
+                        <label style={S.label}>Satuan</label>
+                        <input type="text" style={S.input} value={hgUnit} onChange={(e) => setHgUnit(e.target.value)} placeholder="DUS / BALL" />
+                      </div>
+                    </div>
+                    <label style={S.label}>Nama Barang <span style={S.req}>*</span></label>
+                    <input type="text" style={S.input} value={hgName} onChange={(e) => setHgName(e.target.value)} placeholder="Nama barang" />
+                    {kelolaLine === 'injeksi' ? (
+                      <div>
+                        <label style={S.label}>Isi per Dus (pcs)</label>
+                        <input type="text" inputMode="decimal" style={S.input} value={hgIsi} onChange={(e) => setHgIsi(e.target.value)} placeholder="Contoh: 200 — kosongkan bila belum tahu" />
+                        <p style={S.fieldHint}>Pcs packing terhitung otomatis: dus yang dicatat karyawan packing dikali isi per dus ini. Berbeda-beda tiap kode barang.</p>
+                      </div>
+                    ) : null}
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button type="submit" style={S.btnSmall}>{hgEditId ? 'Simpan Perubahan' : 'Tambah Barang'}</button>
+                      {hgEditId ? <button type="button" style={S.btnSec} onClick={() => { setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit('DUS'); setHgIsi(''); }}>Batal</button> : null}
+                    </div>
+                  </form>
+                  <div style={{ marginTop: 12 }}>
+                    {dailyItems.filter((it) => it.category === LINE_FG[kelolaLine]).map((it) => (
+                      <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '6px 0', borderBottom: '1px solid #f3f4f6', fontSize: 14 }}>
+                        <span>{it.code ? `${it.code} — ` : ''}{it.name} ({it.unit}){it.category === 'fg-injeksi' ? (injIsiPerDus(it) ? ` · isi ${fmtNum(injIsiPerDus(it))} pcs/dus` : ' · isi per dus belum diisi') : ''}</span>
+                        <span style={{ display: 'flex', gap: 6 }}>
+                          <button type="button" style={S.btnSec} onClick={() => { setHgEditId(it.id); setHgCode(it.code || ''); setHgName(it.name); setHgUnit(it.unit); setHgIsi(injIsiPerDus(it) ? String(injIsiPerDus(it)) : ''); }}>Edit</button>
+                          <button type="button" style={S.btnDanger} onClick={() => deleteItem(it.id)}>Hapus</button>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div style={S.segWrap}>
-                <button type="button" style={S.segBtn(hLine === 'sablon')} onClick={() => { setHLine('sablon'); setHasilSearch(''); setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit('DUS'); setHgIsi(''); }}>Mesin Sablon</button>
-                <button type="button" style={S.segBtn(hLine === 'tas')} onClick={() => { setHLine('tas'); setHasilSearch(''); setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit('DUS'); setHgIsi(''); }}>Mesin Tas</button>
-                <button type="button" style={S.segBtn(hLine === 'injeksi')} onClick={() => { setHLine('injeksi'); setHasilSearch(''); setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit('DUS'); setHgIsi(''); }}>Mesin Injection</button>
+                <button type="button" style={S.segBtn(hLine === 'sablon')} onClick={() => { setHLine('sablon'); setHasilSearch(''); }}>Mesin Sablon</button>
+                <button type="button" style={S.segBtn(hLine === 'tas')} onClick={() => { setHLine('tas'); setHasilSearch(''); }}>Mesin Tas</button>
+                <button type="button" style={S.segBtn(hLine === 'injeksi')} onClick={() => { setHLine('injeksi'); setHasilSearch(''); }}>Mesin Injection</button>
               </div>
               <div style={S.panel}>
                 <h3 style={S.h3}>{CATEGORIES[LINE_FG[hLine]].title} — {fmtDateLong(hDate || today)}</h3>
@@ -2510,49 +2560,6 @@ export default function Page() {
                 </div>
                 <input type="text" value={hasilSearch} onChange={(e) => setHasilSearch(e.target.value)} placeholder="Cari nama barang..." aria-label="Cari nama barang" style={{ ...S.input, maxWidth: 340, marginBottom: 12 }} />
                 {renderDailyTable(hDate || today, LINE_FG[hLine], hasilSearch)}
-                <div style={{ marginTop: 16 }}>
-                  <button type="button" style={S.btnSec} onClick={() => setManageHasil(!manageHasil)}>{manageHasil ? 'Tutup Kelola Barang' : 'Kelola Barang (tambah / ubah / hapus)'}</button>
-                </div>
-                {manageHasil && (
-                  <div style={{ marginTop: 14, borderTop: '1px solid #e5e7eb', paddingTop: 14 }}>
-                    <form onSubmit={submitHasilItem}>
-                      <div style={S.grid2}>
-                        <div>
-                          <label style={S.label}>Kode (boleh kosong)</label>
-                          <input type="text" style={S.input} value={hgCode} onChange={(e) => setHgCode(e.target.value)} placeholder="Contoh: 50001" />
-                        </div>
-                        <div>
-                          <label style={S.label}>Satuan</label>
-                          <input type="text" style={S.input} value={hgUnit} onChange={(e) => setHgUnit(e.target.value)} placeholder="DUS / BALL" />
-                        </div>
-                      </div>
-                      <label style={S.label}>Nama Barang <span style={S.req}>*</span></label>
-                      <input type="text" style={S.input} value={hgName} onChange={(e) => setHgName(e.target.value)} placeholder="Nama barang" />
-                      {hLine === 'injeksi' ? (
-                        <div>
-                          <label style={S.label}>Isi per Dus (pcs)</label>
-                          <input type="text" inputMode="decimal" style={S.input} value={hgIsi} onChange={(e) => setHgIsi(e.target.value)} placeholder="Contoh: 200 — kosongkan bila belum tahu" />
-                          <p style={S.fieldHint}>Pcs packing terhitung otomatis: dus yang dicatat karyawan packing dikali isi per dus ini. Berbeda-beda tiap kode barang.</p>
-                        </div>
-                      ) : null}
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <button type="submit" style={S.btnSmall}>{hgEditId ? 'Simpan Perubahan' : 'Tambah Barang'}</button>
-                        {hgEditId ? <button type="button" style={S.btnSec} onClick={() => { setHgEditId(null); setHgCode(''); setHgName(''); setHgUnit('DUS'); setHgIsi(''); }}>Batal</button> : null}
-                      </div>
-                    </form>
-                    <div style={{ marginTop: 12 }}>
-                      {dailyItems.filter((it) => it.category === LINE_FG[hLine]).map((it) => (
-                        <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '6px 0', borderBottom: '1px solid #f3f4f6', fontSize: 14 }}>
-                          <span>{it.code ? `${it.code} — ` : ''}{it.name} ({it.unit}){it.category === 'fg-injeksi' ? (injIsiPerDus(it) ? ` · isi ${fmtNum(injIsiPerDus(it))} pcs/dus` : ' · isi per dus belum diisi') : ''}</span>
-                          <span style={{ display: 'flex', gap: 6 }}>
-                            <button type="button" style={S.btnSec} onClick={() => { setHgEditId(it.id); setHgCode(it.code || ''); setHgName(it.name); setHgUnit(it.unit); setHgIsi(injIsiPerDus(it) ? String(injIsiPerDus(it)) : ''); }}>Edit</button>
-                            <button type="button" style={S.btnDanger} onClick={() => deleteItem(it.id)}>Hapus</button>
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
             </div>
           )}
