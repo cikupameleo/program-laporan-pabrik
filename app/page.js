@@ -1277,7 +1277,8 @@ export default function Page() {
     const setMsg = (m) => setPMsg((prev) => ({ ...prev, [line]: m }));
     if (!date) return setMsg({ kind: 'err', text: 'Tanggal wajib diisi.' });
     if (!machine) return setMsg({ kind: 'err', text: 'Nama mesin wajib diisi.' });
-    if (!operator) return setMsg({ kind: 'err', text: 'Operator wajib diisi.' });
+    if (!operator) return setMsg({ kind: 'err', text: 'Nama operator wajib diisi.' });
+    if (!code || !fgByCode(dailyItems, line, code)) return setMsg({ kind: 'err', text: `Kode barang wajib dipilih dari daftar Hasil Produksi ${LINE_LABEL[line]} — kode baru ditambah lewat Hasil Produksi → ${LINE_LABEL[line]} → Kelola Barang.` });
     if (!product) return setMsg({ kind: 'err', text: 'Produk wajib diisi.' });
     if (qty === null || qty < 0) return setMsg({ kind: 'err', text: 'Hasil wajib diisi angka.' });
     const rec = { id: pEditId[line] || uid(), line, date, machine, operator, code, product, qty, unit, shift };
@@ -1332,12 +1333,15 @@ export default function Page() {
     const warnings = {};
     list.forEach((e) => { warnings[e.id] = prodMatchWarning(dailyItems, e); });
     const warnCount = list.filter((e) => warnings[e.id]).length;
+    // Pilihan Kode Barang dari daftar Hasil Produksi lini ini (FG Sablon/FG Tas).
+    const fgOptions = (dailyItems || []).filter((it) => it.category === LINE_FG[line] && normCode(it.code));
+    const selFg = fgByCode(dailyItems, line, pCode[line]);
     return (
       <div>
         <h1 style={S.h1}>{title}</h1>
         <p style={S.lead}>Input hasil produksi {line === 'tas' ? 'mesin tas — operator mencatat langsung dalam dus' : line === 'sablon' ? 'mesin sablon — hasil roll bermotif, lanjut ke Mesin Tas' : 'mesin injection'} — {fmtDateLong(date)}. Entri dikelompokkan shift Malam dulu, lalu Pagi.</p>
         <div style={S.panel}>
-          <h3 style={S.h3}>{pEditId[line] ? 'Edit Hasil Produksi' : 'Input Hasil Produksi'}</h3>
+          <h3 style={S.h3}>{pEditId[line] ? `Edit Hasil ${title} — Operator` : `Input Hasil ${title} — Operator`}</h3>
           <form onSubmit={(e) => submitProduction(line, e)}>
             <div style={S.grid2}>
               <div>
@@ -1355,22 +1359,25 @@ export default function Page() {
             </div>
             <div style={S.grid2}>
               <div>
-                <label style={S.label} htmlFor={`pop-${line}`}>Operator <span style={S.req}>*</span></label>
+                <label style={S.label} htmlFor={`pop-${line}`}>Nama operator <span style={S.req}>*</span></label>
                 <input id={`pop-${line}`} type="text" style={S.input} value={pOperator[line]} onChange={(e) => setProdField(line, setPOperator, e.target.value)} placeholder="Nama operator (boleh lebih dari satu)" />
               </div>
               <div>
-                <label style={S.label} htmlFor={`pcode-${line}`}>Kode Produk</label>
-                <input id={`pcode-${line}`} type="text" style={S.input} value={pCode[line]} onChange={(e) => onProdCodeChange(line, e.target.value)} placeholder={line === 'tas' ? 'Contoh: 50001 (boleh kosong)' : line === 'sablon' ? 'Kode finish good sablon (boleh kosong)' : 'Contoh: 40001 (boleh kosong)'} />
+                <label style={S.label} htmlFor={`pcode-${line}`}>Kode Barang <span style={S.req}>*</span></label>
+                <select id={`pcode-${line}`} style={S.select} value={selFg ? selFg.code : ''} onChange={(e) => onProdCodeChange(line, e.target.value)}>
+                  <option value="">— Pilih kode barang —</option>
+                  {fgOptions.map((it) => <option key={it.id} value={it.code}>{it.code} — {it.name} ({it.unit})</option>)}
+                </select>
               </div>
             </div>
             <div style={S.grid2}>
               <div>
-                <label style={S.label} htmlFor={`pprod-${line}`}>Produk <span style={S.req}>*</span></label>
-                <input id={`pprod-${line}`} type="text" style={S.input} value={pProduct[line]} onChange={(e) => setProdField(line, setPProduct, e.target.value)} placeholder="Nama produk" />
+                <label style={S.label} htmlFor={`pprod-${line}`}>Produk</label>
+                <input id={`pprod-${line}`} type="text" style={S.input} value={pProduct[line]} onChange={(e) => setProdField(line, setPProduct, e.target.value)} placeholder="Terisi otomatis dari kode barang" />
               </div>
               <div>
-                <label style={S.label} htmlFor={`pqty-${line}`}>Hasil <span style={S.req}>*</span></label>
-                <input id={`pqty-${line}`} type="text" inputMode="decimal" style={S.input} value={pQty[line]} onChange={(e) => setProdField(line, setPQty, e.target.value)} placeholder="Jumlah hasil" />
+                <label style={S.label} htmlFor={`pqty-${line}`}>Hasil ({line === 'sablon' ? 'ROLL' : 'DUS'}) <span style={S.req}>*</span></label>
+                <input id={`pqty-${line}`} type="text" inputMode="decimal" style={S.input} value={pQty[line]} onChange={(e) => setProdField(line, setPQty, e.target.value)} placeholder={line === 'sablon' ? 'Jumlah hasil dalam roll' : 'Jumlah hasil dalam dus'} />
               </div>
             </div>
             <div style={S.grid2}>
@@ -1381,6 +1388,7 @@ export default function Page() {
                 </select>
               </div>
             </div>
+            {!fgOptions.length ? <div style={S.warnBox}>⚠️ Daftar kode barang {title} masih kosong — tambah dulu lewat Hasil Produksi → {title} → Kelola Barang.</div> : selFg ? <p style={S.hint}>{selFg.code} — {selFg.name} ({selFg.unit})</p> : null}
             <label style={S.label}>Shift <span style={S.req}>*</span></label>
             <div style={S.segWrap}>
               <button type="button" style={S.segBtn(pShift[line] === 'Pagi')} onClick={() => setProdField(line, setPShift, 'Pagi')}>Pagi</button>
@@ -1388,7 +1396,7 @@ export default function Page() {
             </div>
             {msg.text ? <div style={msg.kind === 'err' ? S.err : S.ok}>{msg.text}</div> : null}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button type="submit" style={S.btn}>{pEditId[line] ? 'Simpan Perubahan' : 'Simpan'}</button>
+              <button type="submit" style={S.btn}>{pEditId[line] ? 'Simpan Perubahan' : `Simpan Hasil ${title}`}</button>
               {pEditId[line] ? (
                 <button type="button" style={S.btnSec} onClick={() => {
                   setPEditId((prev) => ({ ...prev, [line]: null }));
