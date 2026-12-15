@@ -228,6 +228,12 @@ function autoInOf(doc, date, cat, item) {
    Entri alur sebelumnya (injectionEntries) TIDAK dihapus: tetap tersimpan dan
    tampil sebagai entri lama, dan jumlah pcs terbesarnya dihitung sebagai PCS
    masuk supaya hasil yang sudah dicatat tidak hilang dari sisa PCS. */
+// Label pilihan Kode Barang Injection: semua FG Injection tampil, termasuk
+// yang kodenya kosong (mis. KARTU MCD) — nilai pilihan memakai id barang,
+// jadi barang tanpa kode tidak tercampur satu sama lain.
+function injOptionLabel(it) {
+  return it.code ? `${it.code} — ${it.name} (${it.unit})` : `${it.name} (${it.unit})`;
+}
 function injIsiPerDus(item) {
   const v = parseNumOr0(item && item.isiPerDus);
   return v > 0 ? v : 0;
@@ -457,7 +463,7 @@ export default function Page() {
   const [hgIsi, setHgIsi] = useState('');
   const [hgEditId, setHgEditId] = useState(null);
   // Form operator Mesin Injection (hasil mesin dalam PCS)
-  const [injCode, setInjCode] = useState('');
+  const [injItemId, setInjItemId] = useState('');
   const [injProduct, setInjProduct] = useState('');
   const [injQty, setInjQty] = useState('');
   const [injEditId, setInjEditId] = useState(null);
@@ -1457,8 +1463,8 @@ export default function Page() {
 
   /* ---------- Mesin Injection: operator PCS, karyawan packing DUS ---------- */
   function onInjCodeChange(value) {
-    setInjCode(value);
-    const fg = fgByCode(dailyItems, 'injeksi', value);
+    setInjItemId(value);
+    const fg = fgInjItems().find((it) => it.id === value);
     if (fg) setInjProduct(fg.name);
   }
   function submitInjection(e) {
@@ -1466,7 +1472,7 @@ export default function Page() {
     const date = prodDate.injeksi || todayWIB();
     const machine = pMachine.injeksi.trim();
     const operator = pOperator.injeksi.trim();
-    const item = fgByCode(dailyItems, 'injeksi', injCode);
+    const item = fgInjItems().find((it) => it.id === injItemId) || null;
     const qty = parseNum(injQty);
     if (!date) return setInjMsg({ kind: 'err', text: 'Tanggal wajib diisi.' });
     if (!machine) return setInjMsg({ kind: 'err', text: 'Nama mesin wajib diisi.' });
@@ -1485,7 +1491,7 @@ export default function Page() {
     }
     const rec = {
       id: injEditId || uid(), date, machine, operator,
-      itemId: item.id, code: item.code || injCode.trim(), product: item.name,
+      itemId: item.id, code: item.code || '', product: item.name,
       qty, unit: 'PCS', shift: pShift.injeksi,
     };
     const nextEntries = injEditId
@@ -1500,7 +1506,7 @@ export default function Page() {
     setProdDate((prev) => ({ ...prev, injeksi: en.date }));
     setPMachine((prev) => ({ ...prev, injeksi: en.machine || '' }));
     setPOperator((prev) => ({ ...prev, injeksi: en.operator || '' }));
-    setInjCode(en.code || '');
+    setInjItemId(en.itemId || (fgInjItems().find((it) => (en.code && normCode(it.code) === normCode(en.code)) || (!en.code && normName(it.name) === normName(en.product))) || {}).id || '');
     setInjProduct(en.product || '');
     setInjQty(String(en.qty ?? ''));
     setPShift((prev) => ({ ...prev, injeksi: en.shift || 'Pagi' }));
@@ -1524,6 +1530,7 @@ export default function Page() {
   function editLegacy(en) {
     setLegacyEdit({
       id: en.id, date: en.date || '', machine: en.machine || '', operator: en.operator || '',
+      itemId: en.itemId || (fgInjItems().find((it) => (en.code && normCode(it.code) === normCode(en.code)) || (!en.code && normName(it.name) === normName(en.product))) || {}).id || '',
       code: en.code || '', product: en.product || '', qty: String(en.qty ?? ''),
       unit: en.unit || 'DUS', shift: en.shift || 'Pagi',
     });
@@ -1532,10 +1539,10 @@ export default function Page() {
   function onLegacyCodeChange(value) {
     setLegacyEdit((prev) => {
       if (!prev) return prev;
-      const fg = fgByCode(dailyItems, 'injeksi', value);
+      const fg = fgInjItems().find((it) => it.id === value);
       return fg
-        ? { ...prev, code: value, product: fg.name, unit: fg.unit }
-        : { ...prev, code: value };
+        ? { ...prev, itemId: fg.id, code: fg.code || '', product: fg.name, unit: fg.unit }
+        : { ...prev, itemId: '', code: '' };
     });
   }
   function submitLegacy(e) {
@@ -1563,6 +1570,7 @@ export default function Page() {
   function editAlur(en) {
     setAlurEdit({
       id: en.id, date: en.date || '', machine: en.machine || '', operator: en.operator || '',
+      itemId: en.itemId || (fgInjItems().find((it) => (en.code && normCode(it.code) === normCode(en.code)) || (!en.code && normName(it.name) === normName(en.product))) || {}).id || '',
       code: en.code || '', product: en.product || '', qty: String(legacyInjPcs(en) ?? ''),
       shift: en.shift || 'Pagi',
     });
@@ -1571,8 +1579,8 @@ export default function Page() {
   function onAlurCodeChange(value) {
     setAlurEdit((prev) => {
       if (!prev) return prev;
-      const fg = fgByCode(dailyItems, 'injeksi', value);
-      return fg ? { ...prev, code: value, product: fg.name } : { ...prev, code: value };
+      const fg = fgInjItems().find((it) => it.id === value);
+      return fg ? { ...prev, itemId: fg.id, code: fg.code || '', product: fg.name } : { ...prev, itemId: '', code: '' };
     });
   }
   function submitAlur(e) {
@@ -1581,7 +1589,7 @@ export default function Page() {
     const date = alurEdit.date;
     const machine = alurEdit.machine.trim();
     const operator = alurEdit.operator.trim();
-    const item = fgByCode(dailyItems, 'injeksi', alurEdit.code);
+    const item = fgInjItems().find((it) => it.id === alurEdit.itemId) || null;
     const qty = parseNum(alurEdit.qty);
     if (!date) return setAlurMsg({ kind: 'err', text: 'Tanggal wajib diisi.' });
     if (!machine) return setAlurMsg({ kind: 'err', text: 'Nama mesin wajib diisi.' });
@@ -1598,7 +1606,7 @@ export default function Page() {
     }
     const rec = {
       ...(old || {}), id: alurEdit.id, date, machine, operator,
-      itemId: item.id, code: item.code || alurEdit.code.trim(), product: item.name,
+      itemId: item.id, code: item.code || '', product: item.name,
       qty, tutup: 0, body: qty, heat: 0, shift: alurEdit.shift,
     };
     saveDoc({ ...doc, injectionEntries: (injectionEntries || []).map((x) => (x.id === alurEdit.id ? rec : x)) });
@@ -1659,7 +1667,7 @@ export default function Page() {
   function editPacking(en) {
     setPackEditId(en.id);
     setPackDate(en.date || todayWIB());
-    setPackItemId(en.itemId || (fgInjItems().find((it) => normCode(it.code) === normCode(en.code)) || {}).id || '');
+    setPackItemId(en.itemId || (fgInjItems().find((it) => (en.code && normCode(it.code) === normCode(en.code)) || (!en.code && normName(it.name) === normName(en.product))) || {}).id || '');
     setPackDus(String(en.dus ?? ''));
     const names = Array.isArray(en.petugas) ? en.petugas.filter(Boolean) : String(en.petugas || en.operator || '').split('/').map((x) => x.trim()).filter(Boolean);
     setPackNames(names.length ? names : ['']);
@@ -1720,8 +1728,8 @@ export default function Page() {
   const renderInjection = () => {
     const date = prodDate.injeksi || todayWIB();
     const items = fgInjItems();
-    const fgOptions = items.filter((it) => normCode(it.code));
-    const selItem = fgByCode(dailyItems, 'injeksi', injCode);
+    const fgOptions = items;
+    const selItem = items.find((it) => it.id === injItemId) || null;
     const selIsi = selItem ? injIsiPerDus(selItem) : 0;
     const list = (injectionPcsEntries || [])
       .filter((e) => e.date === date)
@@ -1753,9 +1761,9 @@ export default function Page() {
               </div>
               <div>
                 <label style={S.label} htmlFor="inj-code">Kode Barang <span style={S.req}>*</span></label>
-                <select id="inj-code" style={S.select} value={selItem ? selItem.code : ''} onChange={(e) => onInjCodeChange(e.target.value)}>
+                <select id="inj-code" style={S.select} value={selItem ? selItem.id : ''} onChange={(e) => onInjCodeChange(e.target.value)}>
                   <option value="">— Pilih kode barang —</option>
-                  {fgOptions.map((it) => <option key={it.id} value={it.code}>{it.code} — {it.name} ({it.unit})</option>)}
+                  {fgOptions.map((it) => <option key={it.id} value={it.id}>{injOptionLabel(it)}</option>)}
                 </select>
               </div>
             </div>
@@ -1777,7 +1785,7 @@ export default function Page() {
                 </select>
               </div>
             </div>
-            {!fgOptions.length ? <div style={S.warnBox}>⚠️ Daftar kode barang Mesin Injection masih kosong — tambah dulu lewat Hasil Produksi → Mesin Injection → Kelola Barang.</div> : selItem ? <p style={S.hint}>{selItem.code} — {selItem.name} ({selItem.unit}){selIsi ? <> · isi per dus <strong>{fmtNum(selIsi)} pcs</strong></> : <> · <strong>isi per dus belum diisi</strong> — isi dulu di tabel stok menu Packing Injection supaya packing bisa dihitung</>} · sisa PCS saat ini <strong>{fmtNum(injSummary(doc, selItem).sisaPcs)} PCS</strong></p> : null}
+            {!fgOptions.length ? <div style={S.warnBox}>⚠️ Daftar kode barang Mesin Injection masih kosong — tambah dulu lewat Hasil Produksi → Mesin Injection → Kelola Barang.</div> : selItem ? <p style={S.hint}>{injOptionLabel(selItem)}{selIsi ? <> · isi per dus <strong>{fmtNum(selIsi)} pcs</strong></> : <> · <strong>isi per dus belum diisi</strong> — isi dulu di tabel stok menu Packing Injection supaya packing bisa dihitung</>} · sisa PCS saat ini <strong>{fmtNum(injSummary(doc, selItem).sisaPcs)} PCS</strong></p> : null}
             <label style={S.label}>Shift <span style={S.req}>*</span></label>
             <div style={S.segWrap}>
               <button type="button" style={S.segBtn(pShift.injeksi === 'Pagi')} onClick={() => setProdField('injeksi', setPShift, 'Pagi')}>Pagi</button>
@@ -1786,7 +1794,7 @@ export default function Page() {
             {injMsg.text ? <div style={injMsg.kind === 'err' ? S.err : S.ok}>{injMsg.text}</div> : null}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="submit" style={S.btn}>{injEditId ? 'Simpan Perubahan' : 'Simpan Hasil Mesin Injection'}</button>
-              {injEditId ? <button type="button" style={S.btnSec} onClick={() => { setInjEditId(null); setInjQty(''); setInjCode(''); setInjProduct(''); setPMachine((prev) => ({ ...prev, injeksi: '' })); setPOperator((prev) => ({ ...prev, injeksi: '' })); }}>Batal Edit</button> : null}
+              {injEditId ? <button type="button" style={S.btnSec} onClick={() => { setInjEditId(null); setInjQty(''); setInjItemId(''); setInjProduct(''); setPMachine((prev) => ({ ...prev, injeksi: '' })); setPOperator((prev) => ({ ...prev, injeksi: '' })); }}>Batal Edit</button> : null}
               <button type="button" style={S.btnSec} onClick={() => downloadInjectionXlsx(date)}>Export Excel (.xlsx)</button>
             </div>
           </form>
@@ -1842,9 +1850,9 @@ export default function Page() {
                     </div>
                     <div>
                       <label style={S.label} htmlFor="alur-code">Kode Barang <span style={S.req}>*</span></label>
-                      <select id="alur-code" style={S.select} value={fgByCode(dailyItems, 'injeksi', alurEdit.code) ? fgByCode(dailyItems, 'injeksi', alurEdit.code).code : ''} onChange={(e) => onAlurCodeChange(e.target.value)}>
+                      <select id="alur-code" style={S.select} value={alurEdit.itemId || ''} onChange={(e) => onAlurCodeChange(e.target.value)}>
                         <option value="">— Pilih kode barang —</option>
-                        {fgOptions.map((it) => <option key={it.id} value={it.code}>{it.code} — {it.name} ({it.unit})</option>)}
+                        {fgOptions.map((it) => <option key={it.id} value={it.id}>{injOptionLabel(it)}</option>)}
                       </select>
                     </div>
                   </div>
@@ -1908,10 +1916,9 @@ export default function Page() {
                     </div>
                     <div>
                       <label style={S.label} htmlFor="legacy-code">Kode Barang</label>
-                      <select id="legacy-code" style={S.select} value={fgByCode(dailyItems, 'injeksi', legacyEdit.code) ? fgByCode(dailyItems, 'injeksi', legacyEdit.code).code : (legacyEdit.code || '')} onChange={(e) => onLegacyCodeChange(e.target.value)}>
+                      <select id="legacy-code" style={S.select} value={legacyEdit.itemId || ''} onChange={(e) => onLegacyCodeChange(e.target.value)}>
                         <option value="">— Pilih kode barang —</option>
-                        {legacyEdit.code && !fgByCode(dailyItems, 'injeksi', legacyEdit.code) ? <option value={legacyEdit.code}>{legacyEdit.code} — {legacyEdit.product}</option> : null}
-                        {fgOptions.map((it) => <option key={it.id} value={it.code}>{it.code} — {it.name} ({it.unit})</option>)}
+                        {fgOptions.map((it) => <option key={it.id} value={it.id}>{injOptionLabel(it)}</option>)}
                       </select>
                     </div>
                   </div>
@@ -1979,10 +1986,10 @@ export default function Page() {
   const renderPacking = () => {
     const date = packDate || todayWIB();
     const items = fgInjItems();
-    // Daftar Kode Barang sama persis dengan form Mesin Injection: pilihan dari
-    // Hasil Produksi opsi Mesin Injection (FG Injection berkode), dikelola
-    // lewat Kelola Barang di sana.
-    const fgOptions = items.filter((it) => normCode(it.code));
+    // Daftar Kode Barang sama persis dengan form Mesin Injection: semua barang
+    // Hasil Produksi opsi Mesin Injection, termasuk yang kodenya kosong,
+    // dikelola lewat Kelola Barang di sana.
+    const fgOptions = items;
     const selItem = items.find((it) => it.id === packItemId) || null;
     const selIsi = selItem ? injIsiPerDus(selItem) : 0;
     const selSummary = selItem ? injSummary(doc, selItem) : null;
@@ -2010,7 +2017,7 @@ export default function Page() {
                 <label style={S.label} htmlFor="pack-item">Kode Barang <span style={S.req}>*</span></label>
                 <select id="pack-item" style={S.select} value={packItemId} onChange={(e) => setPackItemId(e.target.value)}>
                   <option value="">— Pilih kode barang —</option>
-                  {fgOptions.map((it) => <option key={it.id} value={it.id}>{it.code} — {it.name} ({it.unit})</option>)}
+                  {fgOptions.map((it) => <option key={it.id} value={it.id}>{injOptionLabel(it)}</option>)}
                 </select>
               </div>
             </div>
