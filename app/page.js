@@ -437,6 +437,7 @@ export default function Page() {
   const [cardMatId, setCardMatId] = useState('');
   const [manageMat, setManageMat] = useState(false);
   const [manageItemsCat, setManageItemsCat] = useState(''); // kategori pasta/pigmen yang sedang dikelola
+  const [manageDailyMut, setManageDailyMut] = useState(false); // Kelola Mutasi riwayat Pasta/Pigmen (pola sama kartu stok)
   const [tasJenis, setTasJenis] = useState('spunbond'); // jenis material Tas: Spunbond / Tali / Pasta / Pigmen
   const [injJenis, setInjJenis] = useState('biji-plastik'); // pilihan kartu stok Injection: Pigmen / Biji Plastik
   // Toggle "Kelola Mutasi (edit/hapus)" riwayat mutasi kartu material (per lini, default tertutup)
@@ -723,6 +724,30 @@ export default function Page() {
   const clockDate = `${DAY_NAMES[wib.weekday] || wib.weekday}, ${Number(wib.day)} ${MONTH_NAMES[Number(wib.month) - 1]} ${wib.year}`;
 
   /* ---------- Update satu sel laporan stok harian ---------- */
+  // Pasta/Pigmen Tas: sesudah satu tanggal diubah/dihapus, BEGIN eksplisit pada
+  // tanggal-tanggal tercatat berikutnya diselaraskan ke SOH tanggal tercatat
+  // sebelumnya, supaya riwayat mutasi dan laporan harian selalu konsisten
+  // (BEGIN hari berikutnya = SOH hari sebelumnya).
+  function chainDailyBegins(next, cat, itemId, fromDate) {
+    if (cat !== 'pasta-tas' && cat !== 'pigmen-tas') return;
+    const dates = Object.keys(next.dailyStock || {})
+      .filter((k) => k.endsWith(`|${cat}`))
+      .map((k) => k.slice(0, 10))
+      .filter((d) => (next.dailyStock[dailyKey(d, cat)] || {})[itemId] !== undefined)
+      .sort();
+    let prevSohVal = null;
+    dates.forEach((d) => {
+      const key = dailyKey(d, cat);
+      const day = { ...(next.dailyStock[key] || {}) };
+      const row = { ...(day[itemId] || {}) };
+      if (d > fromDate && prevSohVal !== null && row.begin !== '' && row.begin !== null && row.begin !== undefined) {
+        row.begin = String(Math.round(prevSohVal * 100) / 100).replace('.', ',');
+        day[itemId] = row;
+        next.dailyStock[key] = day;
+      }
+      prevSohVal = sohOf(next, d, cat, itemId);
+    });
+  }
   function setDailyCell(date, cat, itemId, field, value) {
     const next = { ...doc, dailyStock: { ...doc.dailyStock } };
     const key = dailyKey(date, cat);
@@ -731,6 +756,19 @@ export default function Page() {
     row[field] = value;
     day[itemId] = row;
     next.dailyStock[key] = day;
+    chainDailyBegins(next, cat, itemId, date);
+    saveDoc(next);
+  }
+  // Hapus satu baris riwayat mutasi Pasta/Pigmen (satu tanggal, satu material).
+  function deleteDailyRow(date, cat, itemId) {
+    if (!window.confirm('Hapus riwayat mutasi tanggal ini? BEGIN tanggal berikutnya akan menyesuaikan SOH tanggal sebelumnya.')) return;
+    const next = { ...doc, dailyStock: { ...doc.dailyStock } };
+    const key = dailyKey(date, cat);
+    const day = { ...(next.dailyStock[key] || {}) };
+    delete day[itemId];
+    if (Object.keys(day).length) next.dailyStock[key] = day;
+    else delete next.dailyStock[key];
+    chainDailyBegins(next, cat, itemId, date);
     saveDoc(next);
   }
 
@@ -1159,9 +1197,65 @@ export default function Page() {
               <div><strong>JENIS:</strong> {group.label}</div>
               <div><strong>SATUAN:</strong> {sel.unit}</div>
               {sel.note ? <div><strong>KETERANGAN:</strong> {sel.note}</div> : null}
+              <div><strong>SISA STOK:</strong> {fmtNum(sohOf(doc, date, cat, sel.id))} {sel.unit}</div>
             </div>
             <h4 style={S.secttl}>Laporan Harian — {group.label} Mesin Tas — {fmtDateLong(date)}</h4>
-            {renderDailyTable(date, cat, '', sel.id)}
+            <p style={S.hint}>Semua nama barang {group.label.toLowerCase()} tampil sekaligus — isi langsung di tabel, sama seperti laporan harian Spunbond/Tali.</p>
+            {renderDailyTable(date, cat, '')}
+            <h4 style={S.secttl}>Riwayat Mutasi — {sel.name}</h4>
+            <div style={{ marginBottom: 10 }}>
+              <button type="button" style={S.btnSec} onClick={() => setManageDailyMut(!manageDailyMut)}>{manageDailyMut ? 'Tutup Kelola Mutasi' : 'Kelola Mutasi (edit/hapus)'}</button>
+            </div>
+            {(() => {
+              const histDates = Object.keys(doc.dailyStock || {})
+                .filter((k) => k.endsWith(`|${cat}`))
+                .map((k) => k.slice(0, 10))
+                .filter((d) => {
+                  const r = storedRow(doc, d, cat, sel.id);
+                  return r.begin !== undefined || r.in !== undefined || r.out !== undefined;
+                })
+                .sort();
+              if (!histDates.length) return <div style={S.empty}>Belum ada mutasi untuk material ini.</div>;
+              return (
+                <div style={S.tableWrap}>
+                  <table style={S.table}>
+                    <thead>
+                      <tr><th style={S.th}>No</th><th style={S.th}>Tanggal</th><th style={S.thR}>Begin</th><th style={S.thR}>Qty In</th><th style={S.thR}>Qty Out</th><th style={S.thR}>SOH</th>{manageDailyMut ? <th style={S.th}></th> : null}</tr>
+                    </thead>
+                    <tbody>
+                      {histDates.map((d, i) => {
+                        const r = storedRow(doc, d, cat, sel.id);
+                        const begin = effBegin(doc, d, cat, sel.id);
+                        const cellInput = (field, val, label) => (
+                          <input
+                            type="text" inputMode="decimal" aria-label={`${label} ${sel.name} ${d}`}
+                            value={val === undefined || val === null ? '' : String(val)}
+                            onChange={(ev) => setDailyCell(d, cat, sel.id, field, ev.target.value)}
+                            style={{ ...S.inputCell, width: 84 }}
+                          />
+                        );
+                        return (
+                          <tr key={d}>
+                            <td style={S.td}>{i + 1}</td>
+                            <td style={S.td}>{fmtDateLong(d).replace(/, \d{4}$/, '')}</td>
+                            <td style={S.tdR}>{manageDailyMut ? cellInput('begin', r.begin === undefined || r.begin === null || r.begin === '' ? begin : r.begin, 'Begin') : fmtNum(begin === '' ? 0 : parseNumOr0(begin))}</td>
+                            <td style={S.tdR}>{manageDailyMut ? cellInput('in', r.in, 'Qty In') : fmtNum(parseNumOr0(r.in))}</td>
+                            <td style={S.tdR}>{manageDailyMut ? cellInput('out', r.out, 'Qty Out') : fmtNum(parseNumOr0(r.out))}</td>
+                            <td style={S.tdNum}>{fmtNum(sohOf(doc, d, cat, sel.id))}</td>
+                            {manageDailyMut ? (
+                              <td style={{ ...S.td, textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                <button type="button" style={S.btnMiniDanger} onClick={() => deleteDailyRow(d, cat, sel.id)}>Hapus</button>
+                              </td>
+                            ) : null}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })()}
+            <p style={S.hint}>Riwayat dari laporan harian material terpilih. Mengedit riwayat memperbarui SOH dan BEGIN tanggal berikutnya secara otomatis.</p>
           </div>
         ) : null}
       </div>
