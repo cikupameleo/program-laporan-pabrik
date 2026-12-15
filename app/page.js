@@ -1199,6 +1199,9 @@ export default function Page() {
               {sel.note ? <div><strong>KETERANGAN:</strong> {sel.note}</div> : null}
               <div><strong>SISA STOK:</strong> {fmtNum(sohOf(doc, date, cat, sel.id))} {sel.unit}</div>
             </div>
+            <h4 style={S.secttl}>Laporan Harian — {group.label} Mesin Tas — {fmtDateLong(date)}</h4>
+            <p style={S.hint}>Semua nama barang {group.label.toLowerCase()} tampil sekaligus — isi langsung di tabel, sama seperti laporan harian Spunbond/Tali.</p>
+            {renderDailyTable(date, cat, '')}
             <h4 style={S.secttl}>Riwayat Mutasi — {sel.name}</h4>
             <div style={{ marginBottom: 10 }}>
               <button type="button" style={S.btnSec} onClick={() => setManageDailyMut(!manageDailyMut)}>{manageDailyMut ? 'Tutup Kelola Mutasi' : 'Kelola Mutasi (edit/hapus)'}</button>
@@ -1253,9 +1256,6 @@ export default function Page() {
               );
             })()}
             <p style={S.hint}>Riwayat dari laporan harian material terpilih. Mengedit riwayat memperbarui SOH dan BEGIN tanggal berikutnya secara otomatis.</p>
-            <h4 style={S.secttl}>Laporan Harian — {group.label} Mesin Tas — {fmtDateLong(date)}</h4>
-            <p style={S.hint}>Semua nama barang {group.label.toLowerCase()} tampil sekaligus — isi langsung di tabel, sama seperti laporan harian Spunbond/Tali.</p>
-            {renderDailyTable(date, cat, '')}
           </div>
         ) : null}
       </div>
