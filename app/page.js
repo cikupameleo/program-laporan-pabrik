@@ -150,7 +150,7 @@ const CATEGORIES = {
 const LINE_FG = { sablon: 'fg-sablon', tas: 'fg-tas', injeksi: 'fg-injeksi' };
 const FG_LINE = { 'fg-sablon': 'sablon', 'fg-tas': 'tas', 'fg-injeksi': 'injeksi' };
 const LINE_LABEL = { sablon: 'Mesin Sablon', tas: 'Mesin Tas', injeksi: 'Mesin Injection' };
-// Stok Bahan Baku: dua opsi saja. Di dalam tiap opsi ada kelompok Pasta,
+// Stok Bahan Baku: dua opsi saja (Mesin Tas & Mesin Injection). Di dalam tiap opsi ada kelompok Pasta,
 // Pigmen, dan Bahan Baku utama mesin itu.
 const STOCK_SUBS = [
   { id: 'tas', label: 'Bahan Baku Mesin Tas' },
