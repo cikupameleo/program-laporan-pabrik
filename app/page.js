@@ -334,17 +334,18 @@ function packingPcsOf(e) {
   return parseNumOr0(e && e.dus) * parseNumOr0(e && e.isiPerDus);
 }
 // Ringkasan satu kode: total PCS operator, total terpacking, sisa PCS, stok dus packing.
-function injSummary(doc, item) {
+function injSummary(doc, item, untilDate) {
   const isi = injIsiPerDus(item);
-  const pcsMasuk = injPcsEntriesOf(doc, item).reduce((a, e) => a + parseNumOr0(e.qty), 0)
-    + legacyInjEntriesOf(doc, item).reduce((a, e) => a + legacyInjPcs(e), 0);
-  const packList = packingEntriesOf(doc, item);
+  const sd = (e) => !untilDate || (e.date || '') <= untilDate;
+  const pcsMasuk = injPcsEntriesOf(doc, item).filter(sd).reduce((a, e) => a + parseNumOr0(e.qty), 0)
+    + legacyInjEntriesOf(doc, item).filter(sd).reduce((a, e) => a + legacyInjPcs(e), 0);
+  const packList = packingEntriesOf(doc, item).filter(sd);
   const pcsPacking = packList.reduce((a, e) => a + packingPcsOf(e), 0);
   const dusPacking = packList.reduce((a, e) => a + parseNumOr0(e.dus), 0);
   return {
     isi, pcsMasuk, pcsPacking, dusPacking,
     sisaPcs: pcsMasuk - pcsPacking,
-    entries: injPcsEntriesOf(doc, item).length,
+    entries: injPcsEntriesOf(doc, item).filter(sd).length,
     packingEntries: packList.length,
   };
 }
@@ -431,8 +432,8 @@ function cardRows(doc, materialId) {
     return { ...e, sisa };
   });
 }
-function cardBalance(doc, materialId) {
-  const rows = cardRows(doc, materialId);
+function cardBalance(doc, materialId, untilDate) {
+  const rows = cardRows(doc, materialId).filter((e) => !untilDate || (e.date || '') <= untilDate);
   return rows.length ? rows[rows.length - 1].sisa : 0;
 }
 function hasStockAwal(doc, materialId) {
@@ -481,6 +482,7 @@ export default function Page() {
   // Toggle "Kelola Mutasi (edit/hapus)" riwayat mutasi kartu material (per lini, default tertutup)
   const [manageMut, setManageMut] = useState({ tas: false, injeksi: false });
   const [laporanMoveDate, setLaporanMoveDate] = useState(''); // tanggal tujuan pindah isian Laporan Harian
+  const [exportDate, setExportDate] = useState(() => todayWIB()); // tanggal Export Semua di Beranda (bawaan hari ini)
   // Form mutasi kartu stok
   const [mDate, setMDate] = useState('');
   const [mType, setMType] = useState('KB');
@@ -953,11 +955,11 @@ export default function Page() {
     [...list].sort((a, b) => (a.date || '').localeCompare(b.date || '')).forEach((e, i) => aoa.push([i + 1, e.date, e.code || '', e.product, parseNumOr0(e.dus), parseNumOr0(e.isiPerDus) || '', packingPcsOf(e), petugasLabel(e), e.shift]));
     return aoa;
   }
-  function injStockAoa() {
-    const aoa = [['STOK INJECTION — SISA PCS & STOK DUS'], [], ['KODE', 'NAMA BARANG', 'ISI PER DUS (PCS)', 'TOTAL PCS OPERATOR', 'PCS TERPACKING', 'SISA PCS BELUM TERPACKING', 'DUS DARI PACKING', 'STOK DUS SIAP KIRIM (SOH)']];
+  function injStockAoa(date) {
+    const aoa = [['STOK INJECTION — SISA PCS & STOK DUS'], [fmtDateLong(date)], [], ['KODE', 'NAMA BARANG', 'ISI PER DUS (PCS)', 'TOTAL PCS OPERATOR', 'PCS TERPACKING', 'SISA PCS BELUM TERPACKING', 'DUS DARI PACKING', 'STOK DUS SIAP KIRIM (SOH)']];
     fgInjItems().forEach((it) => {
-      const r = injSummary(doc, it);
-      aoa.push([it.code || '', it.name, r.isi || '', r.pcsMasuk, r.pcsPacking, r.sisaPcs, r.dusPacking, sohOf(doc, todayWIB(), 'fg-injeksi', it.id)]);
+      const r = injSummary(doc, it, date);
+      aoa.push([it.code || '', it.name, r.isi || '', r.pcsMasuk, r.pcsPacking, r.sisaPcs, r.dusPacking, sohOf(doc, date, 'fg-injeksi', it.id)]);
     });
     return aoa;
   }
@@ -980,35 +982,38 @@ export default function Page() {
         dailyAoa(date, stokCat(g.key, sub.id)).forEach((r) => aoa.push(r));
       });
       aoa.push([], [`SISA BAHAN BAKU ${sub.id === 'tas' ? 'MESIN TAS' : 'MESIN INJECTION'} (KARTU STOK)`], ['MATERIAL', 'JENIS', 'KODE', 'WARNA / BAHAN PRODUK', 'SUPPLIER', 'BERAT / UKURAN', 'SATUAN', 'SISA']);
-      materials.filter((m) => m.line === sub.id).forEach((m) => aoa.push([m.name, jenisLabel(materialJenis(m)), m.code || '', m.warna || '', m.supplier || '', m.spec || '', m.unit, cardBalance(doc, m.id)]));
+      materials.filter((m) => m.line === sub.id).forEach((m) => aoa.push([m.name, jenisLabel(materialJenis(m)), m.code || '', m.warna || '', m.supplier || '', m.spec || '', m.unit, cardBalance(doc, m.id, date)]));
     });
     return aoa;
   }
   // Export Semua (Beranda): satu file rangkuman hasil mesin & produksi.
+  // Tanggal mengikuti pilihan di Beranda (bawaan hari ini), jadi ringkasan
+  // kemarin / tanggal lampau bisa diunduh; sheet riwayat tetap lengkap.
   function downloadAllXlsx() {
     try {
-      const date = todayWIB();
+      const date = exportDate || todayWIB();
+      const hariLabel = date === todayWIB() ? 'hari ini' : fmtDateLong(date);
       const wb = XLSX.utils.book_new();
       wb.Props = { Title: `Laporan Pabrik Cikupa — ${date}`, Subject: 'Laporan Pabrik PT Meleo Mahkota Abadi', Creator: 'Laporan Pabrik — PT. Meleo Mahkota Abadi', CreatedDate: new Date() };
       const injToday = (injectionPcsEntries || []).filter((e) => e.date === date);
       const packToday = (packingEntries || []).filter((e) => e.date === date);
-      const dusTotal = fgInjItems().reduce((a, it) => a + injSummary(doc, it).dusPacking, 0);
-      const sisaPcsTotal = fgInjItems().reduce((a, it) => a + injSummary(doc, it).sisaPcs, 0);
+      const dusTotal = fgInjItems().reduce((a, it) => a + injSummary(doc, it, date).dusPacking, 0);
+      const sisaPcsTotal = fgInjItems().reduce((a, it) => a + injSummary(doc, it, date).sisaPcs, 0);
       const isiKosong = fgInjItems().filter((it) => !injIsiPerDus(it)).length;
       const sum = [
         ['RINGKASAN LAPORAN PABRIK CIKUPA'], [fmtDateLong(date)], [],
-        ['Produksi hari ini (entri)', (productionEntries || []).filter((e) => e.date === date).length],
-        ['Mesin Sablon hari ini (entri roll)', (productionEntries || []).filter((e) => e.date === date && e.line === 'sablon').length],
-        ['Mesin Tas hari ini (entri dus)', (productionEntries || []).filter((e) => e.date === date && e.line === 'tas').length],
-        ['Mesin Injection hari ini (entri operator PCS)', injToday.length],
-        ['Packing Injection hari ini (entri dus)', packToday.length],
-        ['Dus Injection dari packing (total)', dusTotal],
-        ['Sisa PCS Injection belum terpacking (total)', sisaPcsTotal],
+        [`Produksi ${hariLabel} (entri)`, (productionEntries || []).filter((e) => e.date === date).length],
+        [`Mesin Sablon ${hariLabel} (entri roll)`, (productionEntries || []).filter((e) => e.date === date && e.line === 'sablon').length],
+        [`Mesin Tas ${hariLabel} (entri dus)`, (productionEntries || []).filter((e) => e.date === date && e.line === 'tas').length],
+        [`Mesin Injection ${hariLabel} (entri operator PCS)`, injToday.length],
+        [`Packing Injection ${hariLabel} (entri dus)`, packToday.length],
+        ['Dus Injection dari packing (total s/d tanggal export)', dusTotal],
+        ['Sisa PCS Injection belum terpacking (total s/d tanggal export)', sisaPcsTotal],
         ['Kode Injection isi per dus belum diisi', isiKosong],
         [],
-        ['SOH Finish Good Sablon', fgSohByCat('fg-sablon')],
-        ['SOH Finish Good Injection', fgSohByCat('fg-injeksi')],
-        ['SOH Finish Good Tas', fgSohByCat('fg-tas')],
+        ['SOH Finish Good Sablon', fgSohByCatOn(date, 'fg-sablon')],
+        ['SOH Finish Good Injection', fgSohByCatOn(date, 'fg-injeksi')],
+        ['SOH Finish Good Tas', fgSohByCatOn(date, 'fg-tas')],
       ];
       sheetFromAoa(wb, 'Ringkasan', sum, [46, 20]);
       sheetFromAoa(wb, 'Stok', stokAoa(date), [34, 22, 24, 28, 12, 14, 12, 40]);
@@ -1016,7 +1021,7 @@ export default function Page() {
       sheetFromAoa(wb, 'Tas', prodAoa('tas', (productionEntries || []).filter((e) => e.line === 'tas')), [5, 13, 18, 24, 10, 40, 12, 9, 9]);
       sheetFromAoa(wb, 'Injection', injEntriesAoa(injectionPcsEntries || []), [5, 13, 18, 24, 10, 42, 14, 9]);
       const packAoa = packingAoa(packingEntries || []);
-      packAoa.push([]); injStockAoa().forEach((r) => packAoa.push(r));
+      packAoa.push([]); injStockAoa(date).forEach((r) => packAoa.push(r));
       sheetFromAoa(wb, 'Packing Injection', packAoa, [5, 13, 10, 42, 16, 18, 16, 34, 9]);
       const hasilAoa = [['HASIL PRODUKSI — FINISH GOOD'], [fmtDateLong(date)], []];
       ['fg-sablon', 'fg-tas', 'fg-injeksi'].forEach((cat) => { dailyAoa(date, cat).forEach((r) => hasilAoa.push(r)); hasilAoa.push([]); });
@@ -1031,7 +1036,7 @@ export default function Page() {
       all.forEach((r) => riwayat.push(r));
       sheetFromAoa(wb, 'Riwayat', riwayat, [13, 18, 18, 24, 10, 42, 34, 9, 9]);
       XLSX.writeFile(wb, `laporan-pabrik-cikupa-semua-${date}.xlsx`);
-      showToast('Export Semua diunduh — 8 sheet: Ringkasan, Stok, Sablon, Tas, Injection, Packing Injection, Hasil Produksi, Riwayat.');
+      showToast(`Export Semua tanggal ${fmtDateLong(date)} diunduh — 8 sheet: Ringkasan, Stok, Sablon, Tas, Injection, Packing Injection, Hasil Produksi, Riwayat.`);
     } catch { showToast('Gagal membuat file Excel — coba lagi.'); }
   }
 
@@ -1045,7 +1050,8 @@ export default function Page() {
   const fgSohToday = ['fg-sablon', 'fg-injeksi', 'fg-tas'].reduce((sum, cat) => {
     return sum + dailyItems.filter((it) => it.category === cat).reduce((a, it) => a + sohOf(doc, today, cat, it.id), 0);
   }, 0);
-  const fgSohByCat = (cat) => dailyItems.filter((it) => it.category === cat).reduce((a, it) => a + sohOf(doc, today, cat, it.id), 0);
+  const fgSohByCatOn = (date, cat) => dailyItems.filter((it) => it.category === cat).reduce((a, it) => a + sohOf(doc, date, cat, it.id), 0);
+  const fgSohByCat = (cat) => fgSohByCatOn(today, cat);
 
   /* ---------- Stok Bahan Baku ---------- */
   const activeJenis = stokSub === 'tas' ? tasJenis : injJenis;
@@ -2373,8 +2379,12 @@ export default function Page() {
               </div>
               <div style={S.panel}>
                 <h3 style={S.h3}>Export Excel</h3>
-                <p style={S.hint}>Sekali klik mengunduh semuanya dalam satu file: Ringkasan, Stok, Sablon, Tas, Injection, Packing Injection, Hasil Produksi, dan Riwayat. Ini satu-satunya tombol export — tidak ada export terpisah di menu lain.</p>
-                <button type="button" style={{ ...S.btn, fontSize: 16, padding: '12px 22px' }} onClick={downloadAllXlsx}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Icon name="download" size={18} />Export Semua (.xlsx)</span></button>
+                <p style={S.hint}>Sekali klik mengunduh semuanya dalam satu file: Ringkasan, Stok, Sablon, Tas, Injection, Packing Injection, Hasil Produksi, dan Riwayat. Ini satu-satunya tombol export — tidak ada export terpisah di menu lain. Pilih tanggalnya untuk mengunduh ringkasan kemarin atau tanggal lampau lain; tanpa diganti, tanggalnya hari ini.</p>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <label htmlFor="export-date" style={{ fontSize: 14, fontWeight: 600, color: '#374151' }}>Tanggal export:</label>
+                  <input id="export-date" type="date" aria-label="Tanggal export" max={today} style={{ ...S.input, width: 190, marginBottom: 0 }} value={exportDate} onChange={(e) => setExportDate(e.target.value)} />
+                  <button type="button" style={{ ...S.btn, fontSize: 16, padding: '12px 22px' }} onClick={downloadAllXlsx}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Icon name="download" size={18} />Export Semua (.xlsx)</span></button>
+                </div>
               </div>
               <div style={S.panel}>
                 <h3 style={S.h3}>Sisa Bahan Baku</h3>
