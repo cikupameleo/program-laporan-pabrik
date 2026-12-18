@@ -1052,6 +1052,17 @@ export default function Page() {
   }, 0);
   const fgSohByCatOn = (date, cat) => dailyItems.filter((it) => it.category === cat).reduce((a, it) => a + sohOf(doc, date, cat, it.id), 0);
   const fgSohByCat = (cat) => fgSohByCatOn(today, cat);
+  // Ringkasan hari ini di Beranda: jumlah produksi per lini + satuan.
+  const sumQty = (list, field = 'qty') => list.reduce((a, e) => a + parseNumOr0(e[field]), 0);
+  const injPcsToday = (injectionPcsEntries || []).filter((e) => e.date === today);
+  const packTodayList = (packingEntries || []).filter((e) => e.date === today);
+  const tasTodayByUnit = ['DUS', 'BALL'].map((u) => ({ unit: u, qty: sumQty(prodTodayTas.filter((e) => (e.unit || 'DUS') === u)) })).filter((x) => x.qty > 0);
+  const ringkasanHariIni = [
+    { icon: 'roll', label: 'Mesin Sablon', desc: 'roll bermotif', entries: prodTodaySablon.length, value: `${fmtNum(sumQty(prodTodaySablon))} ROLL` },
+    { icon: 'bag', label: 'Mesin Tas', desc: 'hasil dus', entries: prodTodayTas.length, value: tasTodayByUnit.length ? tasTodayByUnit.map((x) => `${fmtNum(x.qty)} ${x.unit}`).join(' · ') : '0 DUS' },
+    { icon: 'gear', label: 'Mesin Injection (Operator)', desc: 'hasil operator', entries: injPcsToday.length, value: `${fmtNum(sumQty(injPcsToday))} PCS` },
+    { icon: 'box', label: 'Packing Injection', desc: 'dus terpacking', entries: packTodayList.length, value: `${fmtNum(sumQty(packTodayList, 'dus'))} DUS` },
+  ];
 
   /* ---------- Stok Bahan Baku ---------- */
   const activeJenis = stokSub === 'tas' ? tasJenis : injJenis;
@@ -2375,6 +2386,28 @@ export default function Page() {
                   <div style={S.statLabel}><span style={S.iconChip}><Icon name="chart" size={17} /></span>Total SOH Finish Good</div>
                   <div style={S.statVal}>{fmtNum(fgSohToday)}</div>
                   <div style={S.statSub}>Sablon {fmtNum(fgSohByCat('fg-sablon'))} · Injeksi {fmtNum(fgSohByCat('fg-injeksi'))} · Tas {fmtNum(fgSohByCat('fg-tas'))}</div>
+                </div>
+              </div>
+              <div style={S.panel}>
+                <h3 style={S.h3}>Ringkasan Hari Ini — {fmtDateLong(today)}</h3>
+                <p style={S.hint}>Produksi hari ini per lini, langsung kelihatan tanpa membuka menu satu-satu.</p>
+                <div style={S.statGrid}>
+                  {ringkasanHariIni.map((r) => (
+                    <div key={r.label} style={S.statCard}>
+                      <div style={S.statLabel}><span style={S.iconChip}><Icon name={r.icon} size={17} /></span>{r.label}</div>
+                      {r.entries ? (
+                        <div>
+                          <div style={S.statVal}>{r.value}</div>
+                          <div style={S.statSub}>{r.desc} · {r.entries} entri hari ini</div>
+                        </div>
+                      ) : (
+                        <div>
+                          <div style={{ ...S.statVal, fontSize: 20, color: '#6b7280' }}>Belum ada isian hari ini</div>
+                          <div style={S.statSub}>{r.desc} · 0 entri hari ini</div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
               </div>
               <div style={S.panel}>
