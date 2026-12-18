@@ -480,6 +480,7 @@ export default function Page() {
   const [injJenis, setInjJenis] = useState('biji-plastik'); // pilihan kartu stok Injection: Pigmen / Biji Plastik
   // Toggle "Kelola Mutasi (edit/hapus)" riwayat mutasi kartu material (per lini, default tertutup)
   const [manageMut, setManageMut] = useState({ tas: false, injeksi: false });
+  const [laporanMoveDate, setLaporanMoveDate] = useState(''); // tanggal tujuan pindah isian Laporan Harian
   // Form mutasi kartu stok
   const [mDate, setMDate] = useState('');
   const [mType, setMType] = useState('KB');
@@ -797,6 +798,107 @@ export default function Page() {
     chainDailyBegins(next, cat, itemId, date);
     saveDoc(next);
   }
+  // Pindah satu baris riwayat mutasi Pasta/Pigmen ke tanggal lain (Kelola Mutasi).
+  // Sel harian berpindah utuh; BEGIN eksplisit tanggal sesudahnya diselaraskan
+  // ulang ke SOH tanggal tercatat sebelumnya (rantai yang sama seperti edit angka).
+  // Bila tanggal tujuan sudah ada isian untuk material yang sama, pindah ditolak
+  // dengan pesan — tidak menimpa/menggabung diam-diam.
+  function moveDailyRow(date, cat, itemId, newDate) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate || '') || newDate === date) return;
+    const oldKey = dailyKey(date, cat);
+    const newKey = dailyKey(newDate, cat);
+    const row = (doc.dailyStock[oldKey] || {})[itemId];
+    if (!row) return;
+    if ((doc.dailyStock[newKey] || {})[itemId] !== undefined) {
+      showToast(`Tanggal ${fmtDateLong(newDate)} sudah ada isian untuk material ini — pindah tanggal dibatalkan. Hapus atau edit isian tanggal tujuan dulu bila memang mau diganti.`);
+      return;
+    }
+    // BEGIN efektif sebelum pindah, untuk baris yang menjadi paling awal:
+    // nilainya dipertahankan supaya SOH baris itu tidak berubah.
+    const eff = effBegin(doc, date, cat, itemId);
+    const next = { ...doc, dailyStock: { ...doc.dailyStock } };
+    const oldDay = { ...(next.dailyStock[oldKey] || {}) };
+    delete oldDay[itemId];
+    if (Object.keys(oldDay).length) next.dailyStock[oldKey] = oldDay;
+    else delete next.dailyStock[oldKey];
+    const moved = { ...row };
+    const hasPrev = Object.keys(next.dailyStock)
+      .filter((k) => k.endsWith(`|${cat}`) && k.slice(0, 10) < newDate)
+      .some((k) => (next.dailyStock[k] || {})[itemId] !== undefined);
+    if (!hasPrev && (moved.begin === '' || moved.begin === null || moved.begin === undefined) && eff !== '') {
+      moved.begin = String(eff);
+    }
+    next.dailyStock[newKey] = { ...(next.dailyStock[newKey] || {}), [itemId]: moved };
+    // Selaraskan rantai BEGIN mulai tanggal paling awal yang terpengaruh.
+    chainDailyBegins(next, cat, itemId, shiftDateStr(date < newDate ? date : newDate, -1));
+    saveDoc(next);
+    showToast(`Mutasi dipindah ke ${fmtDateLong(newDate)}.`);
+  }
+  // Pindah SEMUA isian Laporan Harian Pasta/Pigmen satu tanggal ke tanggal lain.
+  // Ditolak utuh bila tanggal tujuan sudah ada isian untuk salah satu material
+  // yang sama — tidak menimpa diam-diam. Rantai BEGIN/SOH menyesuaikan.
+  function moveDailyReport(date, cat, newDate) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate || '')) return showToast('Pilih tanggal tujuan dulu.');
+    if (newDate === date) return showToast('Tanggal tujuan sama dengan tanggal laporan ini.');
+    const oldKey = dailyKey(date, cat);
+    const newKey = dailyKey(newDate, cat);
+    const oldDay = doc.dailyStock[oldKey] || {};
+    const itemIds = Object.keys(oldDay);
+    if (!itemIds.length) return showToast('Tidak ada isian pada tanggal laporan ini untuk dipindah.');
+    const bentrok = itemIds.filter((id) => (doc.dailyStock[newKey] || {})[id] !== undefined);
+    if (bentrok.length) {
+      const names = bentrok.map((id) => (dailyItems.find((it) => it.id === id) || {}).name || id).join(', ');
+      return showToast(`Tanggal ${fmtDateLong(newDate)} sudah ada isian untuk: ${names} — pindah tanggal dibatalkan, tidak ada yang ditimpa.`);
+    }
+    const effs = {};
+    itemIds.forEach((id) => { effs[id] = effBegin(doc, date, cat, id); });
+    const next = { ...doc, dailyStock: { ...doc.dailyStock } };
+    delete next.dailyStock[oldKey];
+    const newDay = { ...(next.dailyStock[newKey] || {}) };
+    itemIds.forEach((id) => {
+      const moved = { ...oldDay[id] };
+      const hasPrev = Object.keys(next.dailyStock)
+        .filter((k) => k.endsWith(`|${cat}`) && k.slice(0, 10) < newDate)
+        .some((k) => (next.dailyStock[k] || {})[id] !== undefined);
+      if (!hasPrev && (moved.begin === '' || moved.begin === null || moved.begin === undefined) && effs[id] !== '') {
+        moved.begin = String(effs[id]);
+      }
+      newDay[id] = moved;
+    });
+    next.dailyStock[newKey] = newDay;
+    itemIds.forEach((id) => chainDailyBegins(next, cat, id, shiftDateStr(date < newDate ? date : newDate, -1)));
+    saveDoc(next);
+    setSDate(newDate);
+    setLaporanMoveDate('');
+    showToast(`Isian laporan ${fmtDateLong(date)} dipindah ke ${fmtDateLong(newDate)}.`);
+  }
+  // Pindah SEMUA mutasi kartu stok satu tanggal (satu lini + jenis material,
+  // sesuai Laporan Harian turunan kartu stok) ke tanggal lain. Mutasi di tanggal
+  // tujuan tidak ditimpa — barisnya bertambah; bila sudah ada mutasi material
+  // yang sama di tanggal tujuan, minta konfirmasi dulu.
+  function moveCardReport(date, line, jenis, newDate) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate || '')) return showToast('Pilih tanggal tujuan dulu.');
+    if (newDate === date) return showToast('Tanggal tujuan sama dengan tanggal laporan ini.');
+    const matIds = new Set(materials.filter((m) => m.line === line && materialJenis(m) === jenis).map((m) => m.id));
+    const moving = stockEntries.filter((e) => matIds.has(e.materialId) && e.date === date);
+    if (!moving.length) return showToast('Tidak ada mutasi pada tanggal laporan ini untuk dipindah.');
+    const bentrok = stockEntries.some((e) => matIds.has(e.materialId) && e.date === newDate
+      && moving.some((mv) => mv.materialId === e.materialId));
+    if (bentrok && !window.confirm(`Tanggal ${fmtDateLong(newDate)} sudah ada mutasi untuk material yang sama. Mutasi tanggal ${fmtDateLong(date)} akan ditambahkan di tanggal tujuan (isian lama tidak ditimpa). Lanjutkan?`)) return;
+    const movingIds = new Set(moving.map((e) => e.id));
+    saveDoc({ ...doc, stockEntries: stockEntries.map((e) => (movingIds.has(e.id) ? { ...e, date: newDate } : e)) });
+    setSDate(newDate);
+    setLaporanMoveDate('');
+    showToast(`${moving.length} mutasi dipindah dari ${fmtDateLong(date)} ke ${fmtDateLong(newDate)}.`);
+  }
+  // Kontrol pindah tanggal Laporan Harian (dipakai Pasta/Pigmen dan kartu stok).
+  const renderMoveReportControl = (onMove) => (
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+      <label style={{ ...S.label, marginBottom: 0 }} htmlFor="laporan-move-date">Ganti tanggal laporan ini — pindah isian ke:</label>
+      <input id="laporan-move-date" type="date" style={{ ...S.input, width: 180, marginBottom: 0 }} value={laporanMoveDate} onChange={(e) => setLaporanMoveDate(e.target.value)} />
+      <button type="button" style={S.btnSec} onClick={onMove}>Pindah Tanggal</button>
+    </div>
+  );
   // Hapus satu baris riwayat mutasi Pasta/Pigmen (satu tanggal, satu material).
   function deleteDailyRow(date, cat, itemId) {
     if (!window.confirm('Hapus riwayat mutasi tanggal ini? BEGIN tanggal berikutnya akan menyesuaikan SOH tanggal sebelumnya.')) return;
@@ -989,6 +1091,16 @@ export default function Page() {
     setMQty(String(en.type === 'KB' ? en.keluar : en.masuk));
     setMNight(!!en.night);
     setMMsg({ kind: '', text: '' });
+  }
+  // Ganti tanggal satu mutasi kartu stok langsung di baris Riwayat (Kelola Mutasi).
+  // Urutan riwayat dan SISA terhitung ulang mengikuti tanggal baru (cardRows
+  // mengurutkan per tanggal), termasuk laporan harian turunan mutasi.
+  function changeMutationDate(id, newDate) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate || '')) return;
+    const cur = stockEntries.find((x) => x.id === id);
+    if (!cur || cur.date === newDate) return;
+    saveDoc({ ...doc, stockEntries: stockEntries.map((x) => (x.id === id ? { ...x, date: newDate } : x)) });
+    showToast(`Tanggal mutasi diganti ke ${fmtDateLong(newDate)}.`);
   }
   function deleteMutation(id) {
     if (!window.confirm('Hapus mutasi ini?')) return;
@@ -1213,6 +1325,7 @@ export default function Page() {
           <div>
             <h4 style={S.secttl}>Laporan Harian — {group.label} Mesin Tas — {fmtDateLong(date)}</h4>
             <p style={S.hint}>Semua nama barang {group.label.toLowerCase()} tampil sekaligus — isi langsung di tabel. Klik nama barang untuk melihat riwayat mutasinya di bawah.</p>
+            {renderMoveReportControl(() => moveDailyReport(date, cat, laporanMoveDate))}
             {renderDailyTable(date, cat, '', '', { selectedId: sel.id, onPick: setStokItemId })}
             <h4 style={S.secttl}>Riwayat Mutasi — {sel.name}</h4>
             <div style={{ marginBottom: 10 }}>
@@ -1249,7 +1362,14 @@ export default function Page() {
                         return (
                           <tr key={d}>
                             <td style={S.td}>{i + 1}</td>
-                            <td style={S.td}>{fmtDateLong(d).replace(/, \d{4}$/, '')}</td>
+                            <td style={S.td}>{manageDailyMut ? (
+                              <input
+                                type="date" aria-label={`Tanggal mutasi ${sel.name} ${d}`}
+                                value={d}
+                                onChange={(ev) => moveDailyRow(d, cat, sel.id, ev.target.value)}
+                                style={{ ...S.inputCell, width: 158, textAlign: 'left', fontFamily: 'inherit' }}
+                              />
+                            ) : fmtDateLong(d).replace(/, \d{4}$/, '')}</td>
                             <td style={S.tdR}>{manageDailyMut ? cellInput('begin', r.begin === undefined || r.begin === null || r.begin === '' ? begin : r.begin, 'Begin') : fmtNum(begin === '' ? 0 : parseNumOr0(begin))}</td>
                             <td style={S.tdR}>{manageDailyMut ? cellInput('in', r.in, 'Qty In') : fmtNum(parseNumOr0(r.in))}</td>
                             <td style={S.tdR}>{manageDailyMut ? cellInput('out', r.out, 'Qty Out') : fmtNum(parseNumOr0(r.out))}</td>
@@ -1267,7 +1387,7 @@ export default function Page() {
                 </div>
               );
             })()}
-            <p style={S.hint}>Riwayat dari laporan harian material terpilih. Mengedit riwayat memperbarui SOH dan BEGIN tanggal berikutnya secara otomatis.</p>
+            <p style={S.hint}>Riwayat dari laporan harian material terpilih. Mengedit riwayat memperbarui SOH dan BEGIN tanggal berikutnya secara otomatis. Untuk mengganti tanggal: buka Kelola Mutasi, lalu ganti tanggal pada barisnya — isian berpindah ke tanggal baru (ditolak bila tanggal tujuan sudah ada isian untuk material ini).</p>
           </div>
         ) : <div style={S.empty}>Belum ada material {group.label.toLowerCase()} — tambah lewat Kelola Material di atas.</div>}
       </div>
@@ -2468,7 +2588,14 @@ export default function Page() {
                                 {cardEntries.map((e, i) => (
                                   <tr key={e.id}>
                                     <td style={S.td}>{i + 1}</td>
-                                    <td style={S.td}>{e.date ? fmtDateLong(e.date).replace(/, \d{4}$/, '') : '—'}</td>
+                                    <td style={S.td}>{manageMut[stokSub] ? (
+                                      <input
+                                        type="date" aria-label={`Tanggal mutasi ${e.type} ${e.date || ''}`}
+                                        value={e.date || ''}
+                                        onChange={(ev) => changeMutationDate(e.id, ev.target.value)}
+                                        style={{ ...S.inputCell, width: 158, textAlign: 'left', fontFamily: 'inherit' }}
+                                      />
+                                    ) : (e.date ? fmtDateLong(e.date).replace(/, \d{4}$/, '') : '—')}</td>
                                     <td style={S.td}>{e.type === 'STOCK AWAL' ? 'STOCK AWAL' : `${e.type} (${e.note || ''})`}{e.night ? <span style={S.nightTag}>shift malam</span> : null}</td>
                                     <td style={S.tdR}>{e.type === 'KB' ? '' : fmtNum(parseNumOr0(e.masuk))}</td>
                                     <td style={S.tdR}>{e.type === 'KB' ? fmtNum(parseNumOr0(e.keluar)) : ''}</td>
@@ -2485,6 +2612,7 @@ export default function Page() {
                             </table>
                           </div>
                         )}
+                        <p style={S.hint}>Untuk mengganti tanggal mutasi: buka Kelola Mutasi, lalu ganti tanggal pada barisnya — urutan riwayat, SISA, dan Laporan Harian menyesuaikan tanggal baru.</p>
                       </div>
                     )}
                     </>
@@ -2493,6 +2621,7 @@ export default function Page() {
                   {!(stokSub === 'tas' && (tasJenis === 'pasta' || tasJenis === 'pigmen')) ? (
                   <div style={S.panel}>
                     <h3 style={S.h3}>Laporan Harian — {stokSub === 'tas' ? 'Bahan Baku Mesin Tas' : 'Bahan Baku Mesin Injection'} · {jenisLabel(activeJenis)} — {fmtDateLong(sDate || today)}</h3>
+                    {renderMoveReportControl(() => moveCardReport(sDate || today, stokSub, activeJenis, laporanMoveDate))}
                     {renderMatDailyTable(sDate || today, stokSub)}
                   </div>
                   ) : null}
