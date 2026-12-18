@@ -2411,15 +2411,6 @@ export default function Page() {
                 </div>
               </div>
               <div style={S.panel}>
-                <h3 style={S.h3}>Export Excel</h3>
-                <p style={S.hint}>Sekali klik mengunduh semuanya dalam satu file: Ringkasan, Stok, Sablon, Tas, Injection, Packing Injection, Hasil Produksi, dan Riwayat. Ini satu-satunya tombol export — tidak ada export terpisah di menu lain. Pilih tanggalnya untuk mengunduh ringkasan kemarin atau tanggal lampau lain; tanpa diganti, tanggalnya hari ini.</p>
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <label htmlFor="export-date" style={{ fontSize: 14, fontWeight: 600, color: '#374151' }}>Tanggal export:</label>
-                  <input id="export-date" type="date" aria-label="Tanggal export" max={today} style={{ ...S.input, width: 190, marginBottom: 0 }} value={exportDate} onChange={(e) => setExportDate(e.target.value)} />
-                  <button type="button" style={{ ...S.btn, fontSize: 16, padding: '12px 22px' }} onClick={downloadAllXlsx}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Icon name="download" size={18} />Export Semua (.xlsx)</span></button>
-                </div>
-              </div>
-              <div style={S.panel}>
                 <h3 style={S.h3}>Sisa Bahan Baku</h3>
                 {!materials.length ? <div style={S.empty}>Belum ada material.</div> : null}
                 {materials.map((m) => (
@@ -2446,6 +2437,15 @@ export default function Page() {
                       <span><span style={S.menuCardTtl}>{m.ttl}</span><span style={{ ...S.menuCardSub, display: 'block' }}>{m.sub}</span></span>
                     </button>
                   ))}
+                </div>
+              </div>
+              <div style={S.panel}>
+                <h3 style={S.h3}>Export Excel</h3>
+                <p style={S.hint}>Sekali klik mengunduh semuanya dalam satu file: Ringkasan, Stok, Sablon, Tas, Injection, Packing Injection, Hasil Produksi, dan Riwayat. Ini satu-satunya tombol export — tidak ada export terpisah di menu lain. Pilih tanggalnya untuk mengunduh ringkasan kemarin atau tanggal lampau lain; tanpa diganti, tanggalnya hari ini.</p>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <label htmlFor="export-date" style={{ fontSize: 14, fontWeight: 600, color: '#374151' }}>Tanggal export:</label>
+                  <input id="export-date" type="date" aria-label="Tanggal export" max={today} style={{ ...S.input, width: 190, marginBottom: 0 }} value={exportDate} onChange={(e) => setExportDate(e.target.value)} />
+                  <button type="button" style={{ ...S.btn, fontSize: 16, padding: '12px 22px' }} onClick={downloadAllXlsx}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Icon name="download" size={18} />Export Semua (.xlsx)</span></button>
                 </div>
               </div>
             </div>
