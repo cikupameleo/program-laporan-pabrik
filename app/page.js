@@ -1063,6 +1063,27 @@ export default function Page() {
     { icon: 'gear', label: 'Mesin Injection (Operator)', desc: 'hasil operator', entries: injPcsToday.length, value: `${fmtNum(sumQty(injPcsToday))} PCS` },
     { icon: 'box', label: 'Packing Injection', desc: 'dus terpacking', entries: packTodayList.length, value: `${fmtNum(sumQty(packTodayList, 'dus'))} DUS` },
   ];
+  // Sisa Bahan Baku di Beranda: ringkas per jenis, sisa terkini.
+  const sisaPerJenis = (label, items, valueOf, hasData) => {
+    const byUnit = {};
+    items.forEach((it) => { const u = it.unit || ''; byUnit[u] = (byUnit[u] || 0) + valueOf(it); });
+    return {
+      label,
+      count: items.length,
+      text: items.length ? Object.entries(byUnit).map(([u, v]) => `${fmtNum(v)} ${u}`.trim()).join(' · ') : 'Belum ada material',
+      note: !items.length ? 'belum ada material/isiannya' : hasData ? `${items.length} material` : `${items.length} material · belum ada isian`,
+    };
+  };
+  const cardHasData = (list) => list.some((m) => (stockEntries || []).some((e) => e.materialId === m.id));
+  const dailyHasData = (cat) => Object.keys(dailyStock || {}).some((k) => k.endsWith(`|${cat}`) && Object.keys(dailyStock[k] || {}).length);
+  const sisaBahanBaku = [
+    sisaPerJenis('Mesin Tas — Spunbond', materials.filter((m) => m.line === 'tas' && materialJenis(m) === 'spunbond'), (m) => cardBalance(doc, m.id), cardHasData(materials.filter((m) => m.line === 'tas' && materialJenis(m) === 'spunbond'))),
+    sisaPerJenis('Mesin Tas — Tali', materials.filter((m) => m.line === 'tas' && materialJenis(m) === 'tali'), (m) => cardBalance(doc, m.id), cardHasData(materials.filter((m) => m.line === 'tas' && materialJenis(m) === 'tali'))),
+    sisaPerJenis('Mesin Tas — Pasta', dailyItems.filter((it) => it.category === 'pasta-tas'), (it) => sohOf(doc, today, 'pasta-tas', it.id), dailyHasData('pasta-tas')),
+    sisaPerJenis('Mesin Tas — Pigmen', dailyItems.filter((it) => it.category === 'pigmen-tas'), (it) => sohOf(doc, today, 'pigmen-tas', it.id), dailyHasData('pigmen-tas')),
+    sisaPerJenis('Mesin Injection — Pigmen', materials.filter((m) => m.line === 'injeksi' && materialJenis(m) === 'pigmen'), (m) => cardBalance(doc, m.id), cardHasData(materials.filter((m) => m.line === 'injeksi' && materialJenis(m) === 'pigmen'))),
+    sisaPerJenis('Mesin Injection — Biji Plastik', materials.filter((m) => m.line === 'injeksi' && materialJenis(m) === 'biji-plastik'), (m) => cardBalance(doc, m.id), cardHasData(materials.filter((m) => m.line === 'injeksi' && materialJenis(m) === 'biji-plastik'))),
+  ];
 
   /* ---------- Stok Bahan Baku ---------- */
   const activeJenis = stokSub === 'tas' ? tasJenis : injJenis;
@@ -2361,6 +2382,28 @@ export default function Page() {
             <div>
               <h1 style={S.h1}>Beranda</h1>
               <p style={S.lead}>Ringkasan laporan pabrik hari ini — {fmtDateLong(today)}.</p>
+              <div style={S.panel}>
+                <h3 style={S.h3}>Ringkasan Hari Ini — {fmtDateLong(today)}</h3>
+                <p style={S.hint}>Produksi hari ini per lini, langsung kelihatan tanpa membuka menu satu-satu.</p>
+                <div style={S.statGrid}>
+                  {ringkasanHariIni.map((r) => (
+                    <div key={r.label} style={S.statCard}>
+                      <div style={S.statLabel}><span style={S.iconChip}><Icon name={r.icon} size={17} /></span>{r.label}</div>
+                      {r.entries ? (
+                        <div>
+                          <div style={S.statVal}>{r.value}</div>
+                          <div style={S.statSub}>{r.desc} · {r.entries} entri hari ini</div>
+                        </div>
+                      ) : (
+                        <div>
+                          <div style={{ ...S.statVal, fontSize: 20, color: '#6b7280' }}>Belum ada isian hari ini</div>
+                          <div style={S.statSub}>{r.desc} · 0 entri hari ini</div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
               <div style={S.statGrid}>
                 <div style={S.statCard}>
                   <div style={S.statLabel}><span style={S.iconChip}><Icon name="factory" size={17} /></span>Produksi Hari Ini</div>
@@ -2389,39 +2432,6 @@ export default function Page() {
                 </div>
               </div>
               <div style={S.panel}>
-                <h3 style={S.h3}>Ringkasan Hari Ini — {fmtDateLong(today)}</h3>
-                <p style={S.hint}>Produksi hari ini per lini, langsung kelihatan tanpa membuka menu satu-satu.</p>
-                <div style={S.statGrid}>
-                  {ringkasanHariIni.map((r) => (
-                    <div key={r.label} style={S.statCard}>
-                      <div style={S.statLabel}><span style={S.iconChip}><Icon name={r.icon} size={17} /></span>{r.label}</div>
-                      {r.entries ? (
-                        <div>
-                          <div style={S.statVal}>{r.value}</div>
-                          <div style={S.statSub}>{r.desc} · {r.entries} entri hari ini</div>
-                        </div>
-                      ) : (
-                        <div>
-                          <div style={{ ...S.statVal, fontSize: 20, color: '#6b7280' }}>Belum ada isian hari ini</div>
-                          <div style={S.statSub}>{r.desc} · 0 entri hari ini</div>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div style={S.panel}>
-                <h3 style={S.h3}>Sisa Bahan Baku</h3>
-                {!materials.length ? <div style={S.empty}>Belum ada material.</div> : null}
-                {materials.map((m) => (
-                  <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '8px 0', borderBottom: '1px solid #f3f4f6', fontSize: 14 }}>
-                    <span><strong>{m.name}</strong> <span style={{ color: '#6b7280' }}>({m.line === 'tas' ? 'Mesin Tas' : 'Mesin Injection'} · {jenisLabel(materialJenis(m))} · {m.spec})</span></span>
-                    <span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700, whiteSpace: 'nowrap' }}>{fmtNum(cardBalance(doc, m.id))} {m.unit}</span>
-                  </div>
-                ))}
-                <p style={S.hint}>Sisa dihitung dari kartu stok (STOCK AWAL + PB − KB).</p>
-              </div>
-              <div style={S.panel}>
                 <h3 style={S.h3}>Per Lini</h3>
                 <div style={S.menuGrid}>
                   {[
@@ -2438,6 +2448,16 @@ export default function Page() {
                     </button>
                   ))}
                 </div>
+              </div>
+              <div style={S.panel}>
+                <h3 style={S.h3}>Sisa Bahan Baku</h3>
+                <p style={S.hint}>Sisa terkini per jenis bahan baku. Rinciannya ada di menu Stok Bahan Baku.</p>
+                {sisaBahanBaku.map((r) => (
+                  <div key={r.label} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '8px 0', borderBottom: '1px solid #f3f4f6', fontSize: 14 }}>
+                    <span><strong>{r.label}</strong> <span style={{ color: '#6b7280' }}>({r.note})</span></span>
+                    <span style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700, whiteSpace: 'nowrap' }}>{r.text}</span>
+                  </div>
+                ))}
               </div>
               <div style={S.panel}>
                 <h3 style={S.h3}>Export Excel</h3>
